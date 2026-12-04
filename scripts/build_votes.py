@@ -2,22 +2,39 @@
 """
 build_votes.py — Generate votes.json for the Canton Dev Fund votes page.
 
-Walks the canton-dev-fund repo and collects every GitVote vote, from both:
-  - proposal PRs  (whole-grant approval votes)
-  - milestone issues (milestone completion votes)
+Reads every GitVote comment in canton-foundation/canton-dev-fund and keeps one
+record per issue or PR: its latest vote. Votes are held on
+  - proposal PRs      (whole-grant approval votes)
+  - milestone issues  (milestone completion votes)
 
-Each GitVote comment looks like one of:
-  "## Vote status  So far `60.00%` ... in favor and `0.00%` are against
-   (passing threshold: `51%`)"   -> vote IN PROGRESS
-  "## Vote closed  The vote **did not pass**. `20.00%` ... were in favor ..."
-                                  -> vote CLOSED (passed / failed)
+GitVote posts a new comment at each step of a vote; it does not edit them:
+  "## Vote created"    a vote opens (members vote by reacting to this comment)
+  "## Vote status"     the tally so far; posted only on /check-vote, since the
+                       repo's .gitvote.yml has periodic_status_check: null
+  "## Vote closed"     the result: "The vote **passed**" / "**did not pass**"
+  "## Vote cancelled"  the open vote was withdrawn (GitVote deletes it, and
+                       its audit page no longer lists it)
+So a vote that is still open usually has only its "Vote created" comment.
 
-We parse the tally, threshold, vote counts, and the parent PR / milestone so
-the page can list all votes filterable by status.
+Around 30 Sep 2026 GitVote changed the tally line. Both forms are parsed:
+  old: "`50.00%` of the users with binding vote were in favor and `0.00%`
+        were against (passing threshold: `51%`)"
+  new: "In favor: `80.00%` · Against: `0.00%` · Passing threshold: `51%`"
+The percentages are shares of ALL binding voters (in favour + against +
+abstain + not voted). When a comment has the counts table but no
+percentages, the same shares are computed from the counts.
+
+The newest vote comment on an item governs: an item put to a vote again shows
+the new vote, in progress until GitVote posts its result. "round" says which
+vote on the item the record is (1 = first vote, 2 = first re-vote, ...);
+"earlier" lists the results of the earlier ones.
+
+All comments are read in one pass from the repo-wide comments endpoint (about
+50 requests) instead of one request per issue or PR (about 1,340).
 
 Run:
-    GITHUB_TOKEN=<token> python3 build_votes.py            # writes ../votes.json
-    GITHUB_TOKEN=<token> python3 build_votes.py --limit 5  # quick check
+    GITHUB_TOKEN=<token> python3 build_votes.py             # writes ../votes.json
+    GITHUB_TOKEN=<token> python3 build_votes.py --limit 50  # newest 50 issues/PRs only
 """
 
 import os
@@ -25,26 +42,63 @@ import re
 import sys
 import json
 import time
+import random
 import argparse
+import http.client
 import urllib.request
 import urllib.error
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 
 REPO = "canton-foundation/canton-dev-fund"
 API = "https://api.github.com"
 
-# Milestone-issue title -> parent PR + milestone number (e.g. "#97 Milestone 4").
-TITLE_RE = re.compile(r"#(\d+)\s*[-–—]?\s*Milestone\s*(\d+)\s*[:\-–]?\s*(.*)?", re.I)
+DEFAULT_THRESHOLD = 51.0
+
+# Milestone-issue title -> parent PR + milestone number: "... #97 - Milestone 4: ...",
+# and older forms without "#" ("Token Standard V2 97 - Milestone 3") or with the
+# typo "#67 Mileston 1". "Milestones 1-5" (several at once) is left alone.
+TITLE_RE = re.compile(r"(?<![\w.])#?(\d+)\s*[-–—]?\s*Mileston(?:e)?\s*(\d+)", re.I)
+
+
+def log(msg):
+    sys.stderr.write(msg + "\n")
 
 
 # ---- HTTP -------------------------------------------------------------------
 
+ATTEMPTS = 5                          # tries per request
+RETRY_HTTP = {500, 502, 503, 504}     # GitHub server errors worth retrying
+NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+
+
+def _backoff(attempt):
+    """Seconds to wait before retry `attempt` (1, 2, ...): about 3, 9, 27, 60."""
+    return min(60, 3 ** attempt) + random.uniform(0, 1)
+
+
+def _rate_limit_wait(headers):
+    """Seconds GitHub asks us to wait after a rate-limit response (max 2 min)."""
+    retry_after = (headers.get("Retry-After") or "").strip()
+    if retry_after.isdigit():
+        return min(int(retry_after) + 1, 120)
+    reset = (headers.get("X-RateLimit-Reset") or "").strip()
+    if headers.get("X-RateLimit-Remaining") == "0" and reset.isdigit():
+        return min(max(5, int(reset) - int(time.time()) + 1), 120)
+    return 60   # GitHub: with neither header, wait at least a minute
+
 
 def gh(path, params=None):
-    url = API + path
+    """GET a GitHub API path (or a full api.github.com URL) -> (json, headers).
+
+    Retries, with backoff, up to ATTEMPTS times: rate limits (403/429 that
+    GitHub marks as such), server errors (500/502/503/504) and dropped
+    connections (RemoteDisconnected, resets, timeouts, truncated bodies).
+    Any other HTTP error is raised at once.
+    """
+    url = path if path.startswith("https://") else API + path
     if params:
-        q = "&".join(f"{k}={urllib.parse.quote(str(v))}" for k, v in params.items())
-        url += ("&" if "?" in url else "?") + q
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "canton-devfund-votes",
@@ -53,163 +107,312 @@ def gh(path, params=None):
     tok = os.environ.get("GITHUB_TOKEN")
     if tok:
         headers["Authorization"] = "Bearer " + tok
-    for attempt in range(3):
+    for attempt in range(1, ATTEMPTS + 1):
+        last = attempt == ATTEMPTS
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45) as r:
-                return json.loads(r.read().decode()), r.headers
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read().decode("utf-8")), r.headers
         except urllib.error.HTTPError as e:
-            if e.code in (403, 429) and attempt < 2:
-                reset = e.headers.get("X-RateLimit-Reset")
-                wait = max(5, int(reset) - int(time.time())) if reset else 15 * (attempt + 1)
-                sys.stderr.write(f"  rate limited, waiting {min(wait,90)}s...\n")
-                time.sleep(min(wait, 90))
-                continue
-            raise
-    raise RuntimeError("giving up: " + url)
+            if e.code in (403, 429):
+                hdrs = e.headers if e.headers is not None else {}
+                try:
+                    body = e.read().decode("utf-8", "replace").lower()
+                except Exception:
+                    body = ""
+                limited = (e.code == 429 or "rate limit" in body
+                           or hdrs.get("Retry-After")
+                           or hdrs.get("X-RateLimit-Remaining") == "0")
+                if last or not limited:
+                    raise
+                wait, why = _rate_limit_wait(hdrs), f"HTTP {e.code} (rate limited)"
+            elif e.code in RETRY_HTTP and not last:
+                wait, why = _backoff(attempt), f"HTTP {e.code}"
+            else:
+                raise
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
+            # OSError covers URLError, RemoteDisconnected, resets and timeouts.
+            if last:
+                raise
+            wait, why = _backoff(attempt), f"{type(e).__name__}: {e}"
+        log(f"  {why} on {url}; retry {attempt}/{ATTEMPTS - 1} in {wait:.0f}s")
+        time.sleep(wait)
+    raise RuntimeError("giving up: " + url)   # not reached
 
 
 def gh_paged(path, params=None, cap=None):
+    """Yield every item of a paged list endpoint, following Link: rel="next"."""
     params = dict(params or {})
     params.setdefault("per_page", 100)
-    page, seen = 1, 0
-    while True:
-        params["page"] = page
-        data, _ = gh(path, params)
-        if not isinstance(data, list) or not data:
-            break
+    url, seen = path, 0
+    while url:
+        data, headers = gh(url, params)
+        params = None   # the next link already carries the query string
+        if not isinstance(data, list):
+            raise RuntimeError(f"{path}: expected a list, got {str(data)[:200]}")
         for item in data:
             yield item
             seen += 1
             if cap and seen >= cap:
                 return
-        if len(data) < params["per_page"]:
-            break
-        page += 1
+        m = NEXT_RE.search(headers.get("Link") or "")
+        url = m.group(1) if m else None
+        if url and not url.startswith(API + "/"):
+            raise RuntimeError("unexpected pagination link: " + url)
 
 
-# ---- Vote parsing -----------------------------------------------------------
+# ---- GitVote comments -------------------------------------------------------
+
+HEAD_RE = re.compile(r"\s*##\s*Vote\s+(created|status|closed|cancelled)\b", re.I)
+FAVOR_RES = (
+    re.compile(r"In\s+favou?r:\s*`?\s*([\d.]+)\s*%", re.I),          # new form
+    re.compile(r"`?([\d.]+)\s*%`?\s+of\s+the\s+users\s+with\s+binding\s+votes?\s+"
+               r"(?:are|were)\s+in\s+favou?r", re.I),                 # old form
+)
+AGAINST_RES = (
+    re.compile(r"Against:\s*`?\s*([\d.]+)\s*%", re.I),
+    re.compile(r"`?([\d.]+)\s*%`?\s+(?:are|were)\s+against", re.I),
+)
+THRESHOLD_RES = (
+    re.compile(r"passing\s+threshold:?\s*`?\s*([\d.]+)\s*%", re.I),   # status / closed
+    re.compile(r"pass\s+if\s+at\s+least\s*`?\s*([\d.]+)\s*%", re.I),  # created
+)
+NOT_VOTED_RE = re.compile(r"Not\s+voted", re.I)
+COUNTS_RE = re.compile(r"\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|")
+DURATION_RE = re.compile(r"open\s+for\s*`([^`]+)`", re.I)
+UNIT_SECONDS = {"w": 604800, "week": 604800, "d": 86400, "day": 86400,
+                "h": 3600, "hr": 3600, "hour": 3600, "m": 60, "min": 60, "minute": 60}
 
 
-def parse_vote(body, container_open=True):
-    """Parse a GitVote comment into a vote record, or None if not a vote.
+def _first_pct(regexes, text):
+    for rx in regexes:
+        m = rx.search(text)
+        if m:
+            try:
+                return float(m.group(1))
+            except ValueError:
+                pass
+    return None
 
-    container_open: whether the issue/PR holding this vote is still OPEN.
-    GitVote often leaves the "## Vote status" comment in place even after a
-    vote concludes and the issue is closed — so a vote is only truly
-    'in_progress' when its container is still open. Once closed, the outcome
-    is decided by whether the in-favour share met the threshold.
-    """
-    if not body:
+
+def _duration(body):
+    """The vote length stated in a "Vote created" comment ("open for `21days`")."""
+    m = DURATION_RE.search(body)
+    if not m:
         return None
-    is_closed = "Vote closed" in body
-    is_status = "Vote status" in body
-    if not (is_closed or is_status):
-        return None
+    total = 0
+    for n, unit in re.findall(r"(\d+)\s*([a-z]+)", m.group(1).lower()):
+        sec = UNIT_SECONDS.get(unit) or UNIT_SECONDS.get(unit.rstrip("s"))
+        if not sec:
+            return None
+        total += int(n) * sec
+    return timedelta(seconds=total) if total else None
 
-    fav = re.search(r"`?([\d.]+)%`?\s+of the users.*?(?:are|were)\s+in favor", body, re.S | re.I)
-    agn = re.search(r"([\d.]+)%`?\s+(?:are|were)\s+against", body, re.I)
-    thr = re.search(r"passing threshold:?\s*`?([\d.]+)%", body, re.I)
-    favor = float(fav.group(1)) if fav else 0.0
-    against = float(agn.group(1)) if agn else 0.0
-    threshold = float(thr.group(1)) if thr else 51.0
 
-    # Summary counts row: | In favor | Against | Abstain | Not voted | ... | a | b | c | d |
+def _parse_ts(ts):
+    return datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def _date(ts):
+    return (ts or "")[:10] or None
+
+
+def parse_tally(body):
+    """Tally of a "Vote status" or "Vote closed" comment, in either format."""
     counts = None
-    sm = re.search(
-        r"In favor.*?Against.*?Abstain.*?Not voted.*?\|[\s\-:|]+\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|",
-        body, re.S)
-    if sm:
-        counts = {"favor": int(sm.group(1)), "against": int(sm.group(2)),
-                  "abstain": int(sm.group(3)), "not_voted": int(sm.group(4))}
-
-    if is_closed:
-        # Explicit "Vote closed" comment states the outcome outright.
-        status = "failed" if "did not pass" in body.lower() else "passed"
-    elif is_status and container_open:
-        # A live status comment on a still-open issue/PR = genuinely voting.
-        status = "in_progress"
-    else:
-        # "Vote status" comment but the container is CLOSED -> the vote ended;
-        # decide the outcome from the tally against the threshold.
-        status = "passed" if favor >= threshold else "failed"
-
-    return {"status": status, "favor": favor, "against": against,
-            "threshold": threshold, "counts": counts}
+    nv = NOT_VOTED_RE.search(body)
+    if nv:
+        m = COUNTS_RE.search(body, nv.end())
+        if m:
+            counts = dict(zip(("favor", "against", "abstain", "not_voted"),
+                              (int(g) for g in m.groups())))
+    favor = _first_pct(FAVOR_RES, body)
+    against = _first_pct(AGAINST_RES, body)
+    total = sum(counts.values()) if counts else 0
+    # GitVote's shares are of every binding voter, so divide by all four counts.
+    if favor is None and total:
+        favor = round(100.0 * counts["favor"] / total, 2)
+    if against is None and total:
+        against = round(100.0 * counts["against"] / total, 2)
+    return {"favor": favor, "against": against,
+            "threshold": _first_pct(THRESHOLD_RES[:1], body), "counts": counts}
 
 
-def latest_vote_in_timeline(issue_number, container_open=True):
-    """Scan an issue/PR's comments and return the governing GitVote record.
+def parse_event(c):
+    """A GitVote comment -> one vote step, or None if it is not one."""
+    body = c.get("body") or ""
+    m = HEAD_RE.match(body)
+    if not m:
+        return None
+    user = c.get("user") or {}
+    if not (user.get("type") == "Bot" or (user.get("login") or "").endswith("[bot]")):
+        return None   # a person quoting or imitating GitVote
+    ev = {"kind": m.group(1).lower(), "at": c.get("created_at") or "",
+          "id": c.get("id") or 0, "url": c.get("html_url")}
+    if ev["kind"] == "created":
+        ev["threshold"] = _first_pct(THRESHOLD_RES[1:], body)
+        ev["duration"] = _duration(body)
+    elif ev["kind"] in ("status", "closed"):
+        ev.update(parse_tally(body))
+        if ev["kind"] == "closed":
+            low = body.lower()
+            ev["passed"] = (False if "did not pass" in low else
+                            True if re.search(r"vote\s+\**\s*passed", low) else None)
+    return ev
 
-    container_open: whether the issue/PR is still open (affects whether a
-    "Vote status" comment counts as in-progress).
 
-    GitVote edits ONE comment in place as a vote runs (status updates), then
-    that same comment becomes "Vote closed". So we pick by the comment's
-    updated_at (not created_at), and an in-progress "Vote status" comment always
-    wins over any older vote comment on the same thread.
+def _new_vote(ev):
+    return {"status": "in_progress", "favor": 0.0, "against": 0.0, "threshold": None,
+            "counts": None, "opened": None, "closed": None, "closes_by": None,
+            "last_at": ev["at"], "last_url": ev["url"]}
+
+
+def assemble_votes(events):
+    """One item's vote steps (oldest first) -> its votes (oldest first).
+
+    "Vote created" opens a vote, "Vote status" updates its tally, "Vote
+    closed" gives its result and "Vote cancelled" drops it, as GitVote does.
+    A status or result whose "Vote created" comment is missing still counts.
     """
-    best = None
-    best_key = ("", "")  # (in_progress_flag, date) — in-progress sorts highest
-    for c in gh_paged(f"/repos/{REPO}/issues/{issue_number}/comments"):
-        body = c.get("body") or ""
-        v = parse_vote(body, container_open=container_open)
-        if not v:
+    votes, cur = [], None
+    for ev in events:
+        kind = ev["kind"]
+        if kind == "cancelled":
+            cur = None
             continue
-        # updated_at reflects the latest tally edit; fall back to created_at.
-        d = (c.get("updated_at") or c.get("created_at") or "")[:10]
-        # Rank: an in-progress vote beats a closed one; then by most recent date.
-        key = ("1" if v["status"] == "in_progress" else "0", d)
-        if key >= best_key:
-            best, best_key = v, key
-            best["comment_date"] = d
-    return best
+        if kind == "created" or cur is None:
+            if cur is not None:
+                # GitVote holds one vote at a time on an item, so the result
+                # comment of this earlier vote is missing: outcome unknown.
+                cur["status"] = "unknown"
+                votes.append(cur)
+            cur = _new_vote(ev)
+        cur["last_at"], cur["last_url"] = ev["at"], ev["url"]
+        if kind == "created":
+            cur["opened"] = _date(ev["at"])
+            if ev.get("threshold") is not None:
+                cur["threshold"] = ev["threshold"]
+            if ev.get("duration") and ev["at"]:
+                # close_on_passing can end it sooner, so this is "closes by".
+                cur["closes_by"] = (_parse_ts(ev["at"]) + ev["duration"]).date().isoformat()
+            continue
+        for k in ("favor", "against", "threshold"):
+            if ev.get(k) is not None:
+                cur[k] = ev[k]
+        if ev.get("counts"):
+            cur["counts"] = ev["counts"]
+        if kind == "closed":
+            passed = ev.get("passed")
+            if passed is None:
+                passed = cur["favor"] >= (cur["threshold"] or DEFAULT_THRESHOLD)
+            cur["status"] = "passed" if passed else "failed"
+            cur["closed"] = _date(ev["at"])
+            cur["closes_by"] = None
+            votes.append(cur)
+            cur = None
+    if cur is not None:
+        votes.append(cur)
+    for v in votes:
+        if v["threshold"] is None:
+            v["threshold"] = DEFAULT_THRESHOLD
+    return votes
+
+
+def make_record(item, votes):
+    """votes.json record for one issue/PR: its latest vote, plus earlier results."""
+    v = votes[-1]
+    num = item["number"]
+    title = item.get("title") or ""
+    is_pr = "pull_request" in item
+    tm = None if is_pr else TITLE_RE.search(title)
+    return {
+        "kind": "proposal" if is_pr else ("milestone" if tm else "issue"),
+        "title": title or (("PR #" if is_pr else "Issue #") + str(num)),
+        "number": num,
+        "url": item.get("html_url"),
+        "pr": num if is_pr else (int(tm.group(1)) if tm else None),
+        "milestone": int(tm.group(2)) if tm else None,
+        "issue_state": item.get("state"),
+        "status": v["status"],
+        "favor": v["favor"],
+        "against": v["against"],
+        "threshold": v["threshold"],
+        "counts": v["counts"],
+        "comment_date": _date(v["last_at"]),
+        "comment_url": v["last_url"],
+        "opened": v["opened"],
+        "closed": v["closed"],
+        "closes_by": v["closes_by"],
+        "round": len(votes),
+        "earlier": [{"status": e["status"], "opened": e["opened"], "closed": e["closed"],
+                     "favor": e["favor"], "against": e["against"]} for e in votes[:-1]],
+    }
 
 
 # ---- Build ------------------------------------------------------------------
 
 
+def collect_vote_events():
+    """Every GitVote vote step in the repo, grouped by issue/PR number, oldest first."""
+    by_item, seen, n = {}, set(), 0
+    for c in gh_paged(f"/repos/{REPO}/issues/comments"):
+        n += 1
+        if c.get("id") in seen:
+            continue
+        seen.add(c.get("id"))
+        ev = parse_event(c)
+        if not ev:
+            continue
+        m = re.search(r"/issues/(\d+)$", c.get("issue_url") or "")
+        if m:
+            by_item.setdefault(int(m.group(1)), []).append(ev)
+    for evs in by_item.values():
+        evs.sort(key=lambda e: (e["at"], e["id"]))
+    log(f"  {n} comments; {sum(map(len, by_item.values()))} GitVote vote comments "
+        f"on {len(by_item)} issues/PRs")
+    return by_item
+
+
+def fetch_item(num):
+    """One issue/PR missing from the listing; None if it is gone."""
+    try:
+        return gh(f"/repos/{REPO}/issues/{num}")[0]
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            log(f"  #{num} is gone (HTTP {e.code}); skipping its votes")
+            return None
+        raise
+
+
 def build(limit=None):
-    votes = []
+    log("Reading every comment for GitVote votes...")
+    events = collect_vote_events()
 
-    # 1) Milestone-issue votes (and any other issue carrying a GitVote comment).
-    sys.stderr.write("Scanning issues for votes...\n")
-    for issue in gh_paged(f"/repos/{REPO}/issues", {"state": "all"}, cap=limit):
-        if "pull_request" in issue:
-            continue
-        num = issue["number"]
-        title = issue.get("title") or ""
-        v = latest_vote_in_timeline(num, container_open=(issue.get("state") == "open"))
-        if not v:
-            continue
-        tm = TITLE_RE.search(title)
-        votes.append({
-            "kind": "milestone" if tm else "issue",
-            "title": title,
-            "number": num,
-            "url": issue.get("html_url"),
-            "pr": int(tm.group(1)) if tm else None,
-            "milestone": int(tm.group(2)) if tm else None,
-            "issue_state": issue.get("state"),
-            **v,
-        })
+    # The issues endpoint lists PRs too (they carry a "pull_request" key).
+    log("Reading issues and PRs...")
+    items = {it["number"]: it for it in
+             gh_paged(f"/repos/{REPO}/issues", {"state": "all"}, cap=limit)}
 
-    # 2) Proposal-PR votes (whole-grant approval votes).
-    sys.stderr.write("Scanning PRs for votes...\n")
-    for pr in gh_paged(f"/repos/{REPO}/pulls", {"state": "all"}, cap=limit):
-        num = pr["number"]
-        v = latest_vote_in_timeline(num, container_open=(pr.get("state") == "open"))
-        if not v:
-            continue
-        votes.append({
-            "kind": "proposal",
-            "title": pr.get("title") or ("PR #" + str(num)),
-            "number": num,
-            "url": pr.get("html_url"),
-            "pr": num,
-            "milestone": None,
-            "issue_state": pr.get("state"),
-            **v,
-        })
+    votes, n_rounds = [], 0
+    for num in sorted(events):
+        item = items.get(num)
+        if item is None:
+            if limit:
+                continue
+            item = fetch_item(num)
+            if item is None:
+                continue
+        rounds = assemble_votes(events[num])
+        if not rounds:
+            continue   # its only votes were cancelled
+        n_rounds += len(rounds)
+        rec = make_record(item, rounds)
+        c = rec["counts"]
+        if c and sum(c.values()):
+            share = 100.0 * c["favor"] / sum(c.values())
+            if abs(share - rec["favor"]) > 0.6:
+                log(f"  note: #{num} says {rec['favor']}% in favour but its counts give {share:.2f}%")
+        votes.append(rec)
 
     # Sort: in-progress first (most relevant), then by number desc.
     order = {"in_progress": 0, "passed": 1, "failed": 2}
@@ -222,26 +425,27 @@ def build(limit=None):
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": f"https://github.com/{REPO}",
-        "n_votes": len(votes),
+        "n_votes": len(votes),                 # issues/PRs with a vote: one record each
         "n_in_progress": counts["in_progress"],
         "n_passed": counts["passed"],
         "n_failed": counts["failed"],
+        "n_rounds": n_rounds,                  # every vote held, re-votes included
         "votes": votes,
     }
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--limit", type=int, default=None,
+                    help="only the newest N issues/PRs (quick check)")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "votes.json"))
     args = ap.parse_args()
     payload = build(limit=args.limit)
     with open(os.path.abspath(args.out), "w") as f:
         json.dump(payload, f, separators=(",", ":"))
-    sys.stderr.write(
-        f"\nWrote votes.json: {payload['n_votes']} votes "
+    log(f"\nWrote votes.json: {payload['n_votes']} votes "
         f"({payload['n_in_progress']} in progress, {payload['n_passed']} passed, "
-        f"{payload['n_failed']} failed).\n")
+        f"{payload['n_failed']} failed); {payload['n_rounds']} votes held, re-votes included.")
 
 
 if __name__ == "__main__":
