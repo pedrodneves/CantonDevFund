@@ -35,6 +35,10 @@
       return;
     }
     document.getElementById("v-total").textContent = DATA.n_votes;
+    const rounds = document.getElementById("v-rounds");
+    if (rounds && Number(DATA.n_rounds) > Number(DATA.n_votes)) {
+      rounds.textContent = " (" + DATA.n_rounds + " votes held in all, counting re-votes)";
+    }
     document.getElementById("v-progress").textContent = DATA.n_in_progress;
     document.getElementById("v-passed").textContent = DATA.n_passed;
     document.getElementById("v-failed").textContent = DATA.n_failed;
@@ -63,16 +67,53 @@
     const st = STATUS[v.status] || { label: v.status, cls: "" };
     const c = v.counts || { favor: 0, against: 0, abstain: 0, not_voted: 0 };
     const total = c.favor + c.against + c.abstain + c.not_voted;
+    const favor = Number(v.favor) || 0;
+    const threshold = Number(v.threshold) || 51;
 
-    let ref = "PR #" + v.pr;
+    let ref = v.pr ? "PR #" + v.pr : "Issue #" + v.number;
     if (v.kind === "milestone" && v.milestone) {
       ref = "Milestone " + v.milestone + " \u00b7 PR #" + v.pr + " \u00b7 issue #" + v.number;
     } else if (v.kind === "proposal") {
       ref = "Proposal \u00b7 PR #" + v.pr;
     }
+    // One card per issue/PR: its latest vote. Say so when it was voted on before.
+    if (v.round > 1) {
+      const earlier = (v.earlier || []).map(function (e) {
+        return (STATUS[e.status] || { label: "outcome unknown" }).label.toLowerCase();
+      });
+      ref += " \u00b7 latest of " + v.round + " votes" +
+        (earlier.length ? " (earlier: " + earlier.join(", ") + ")" : "");
+    }
 
-    const favorPct = Math.min(v.favor, 100);
-    const threshPct = Math.min(v.threshold, 100);
+    // GitVote posts no tally while a vote is open unless someone runs
+    // /check-vote, so an open vote often has nothing to show yet.
+    const noTally = v.status === "in_progress" && !v.counts && !favor && !Number(v.against);
+
+    const favorPct = Math.min(favor, 100);
+    const threshPct = Math.min(threshold, 100);
+
+    const tally = noTally
+      ? '<div class="tally"><div class="tally-legend"><span>Voting open' +
+        (v.closes_by ? ", closes by " + escapeHtml(v.closes_by) : "") + "</span>" +
+        "<span>threshold " + threshold.toFixed(0) + "%</span></div></div>" +
+        '<div class="vote-counts"><span class="vc none">GitVote posts the result when the vote closes; the thread may show a count so far.</span></div>'
+      : '<div class="tally">' +
+        '<div class="tally-bar">' +
+        '<div class="tally-fill" style="width:' + favorPct.toFixed(0) + '%"></div>' +
+        '<div class="tally-thresh" style="left:' + threshPct.toFixed(0) + '%" title="Passing threshold: ' + threshold + '%"></div>' +
+        "</div>" +
+        '<div class="tally-legend">' +
+        "<span><b>" + favor.toFixed(0) + "%</b> in favour</span>" +
+        "<span>threshold " + threshold.toFixed(0) + "%</span>" +
+        "</div>" +
+        "</div>" +
+        '<div class="vote-counts">' +
+        '<span class="vc favor">' + c.favor + " for</span>" +
+        '<span class="vc against">' + c.against + " against</span>" +
+        '<span class="vc abstain">' + c.abstain + " abstain</span>" +
+        '<span class="vc none">' + c.not_voted + " not voted</span>" +
+        (total ? '<span class="vc total">' + total + " eligible</span>" : "") +
+        "</div>";
 
     return (
       '<div class="vote">' +
@@ -84,23 +125,7 @@
       '<span class="vstatus ' + st.cls + '">' + st.label + "</span>" +
       "</div>" +
       '<div class="vote-ref">' + ref + (v.comment_date ? " \u00b7 " + v.comment_date : "") + "</div>" +
-      '<div class="tally">' +
-      '<div class="tally-bar">' +
-      '<div class="tally-fill" style="width:' + favorPct.toFixed(0) + '%"></div>' +
-      '<div class="tally-thresh" style="left:' + threshPct.toFixed(0) + '%" title="Passing threshold: ' + v.threshold + '%"></div>' +
-      "</div>" +
-      '<div class="tally-legend">' +
-      "<span><b>" + v.favor.toFixed(0) + "%</b> in favour</span>" +
-      "<span>threshold " + v.threshold.toFixed(0) + "%</span>" +
-      "</div>" +
-      "</div>" +
-      '<div class="vote-counts">' +
-      '<span class="vc favor">' + c.favor + " for</span>" +
-      '<span class="vc against">' + c.against + " against</span>" +
-      '<span class="vc abstain">' + c.abstain + " abstain</span>" +
-      '<span class="vc none">' + c.not_voted + " not voted</span>" +
-      (total ? '<span class="vc total">' + total + " eligible</span>" : "") +
-      "</div>" +
+      tally +
       '<a class="linkbtn" href="' + v.url + '" target="_blank" rel="noopener">View vote thread \u2197</a>' +
       "</div>"
     );

@@ -105,7 +105,7 @@
 
       <!-- Four vote metrics -->
       <div class="grid4">
-        <div class="metric"><div class="n" id="v-total"></div><div class="l">Total votes</div></div>
+        <div class="metric"><div class="n" id="v-total"></div><div class="l">Proposals &amp; milestones</div></div>
         <div class="metric"><div class="n a" id="v-progress"></div><div class="l">In progress</div></div>
         <div class="metric"><div class="n g" id="v-passed"></div><div class="l">Passed</div></div>
         <div class="metric"><div class="n r" id="v-failed"></div><div class="l">Did not pass</div></div>
@@ -113,7 +113,8 @@
 
       <div class="panel">
         <h2>All votes</h2>
-        <p class="note">Every GitVote decision — proposal approvals and milestone completions. Filter by status or type; in-progress votes show first.</p>
+        <p class="note">Every proposal and milestone put to a GitVote vote, with its latest result<span id="v-rounds"></span>. Filter by status or type; in-progress votes show first.</p>
+        <p class="note">Some proposals and milestones shown here as not passed were approved and paid all the same. The Financials tab follows what was approved and paid.</p>
         <div class="controls votes-controls">
           <input id="v-search" placeholder="Search proposal or milestone..." />
           <div class="vfilter">
