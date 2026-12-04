@@ -197,8 +197,8 @@ function milestoneLinks(g) {
         m.url +
         '" target="_blank" rel="noopener" title="' +
         (m.label || m.title || "").replace(/"/g, "") +
-        '">Milestone ' +
-        m.n +
+        '">' +
+        (m.n != null ? "Milestone " + m.n : "Monthly milestone") +
         monthPart +
         ' · #' +
         m.issue +
@@ -219,6 +219,13 @@ function milestoneLinks(g) {
 
 function rowFor(g, i) {
   const pct = g.committed ? (g.disbursed / g.committed) * 100 : 0;
+  // Whole-number share: never "100%" while CC remain, never "0%" once something
+  // is paid. With no committed amount to compare against, a dash.
+  const pctLabel = !g.committed
+    ? (g.disbursed > 0 ? "—" : "0% paid")
+    : (g.disbursed >= g.committed
+        ? Math.round(pct)
+        : Math.min(99, Math.max(g.disbursed > 0 ? 1 : 0, Math.round(pct)))) + "% paid";
 
   // Payment history block, or a "none yet" note.
   let history;
@@ -237,12 +244,18 @@ function rowFor(g, i) {
         let link;
         if (t.src === "lighthouse") {
           const note = (t.note || "").replace(/"/g, "");
-          link =
-            '<a class="txsrc lh" href="' +
-            t.url +
-            '" target="_blank" rel="noopener" title="' +
-            note +
-            '">Lighthouse ↗</a>';
+          // This payment's own coupon page on Lighthouse. A data.json
+          // without lighthouse_url (older builds) keeps the issue link.
+          const lh = [t.lighthouse_url, t.url].find(function (u) {
+            return /^https:\/\/[^"'<>\s]+$/.test(u || "");
+          });
+          link = lh
+            ? '<a class="txsrc lh" href="' +
+              lh +
+              '" target="_blank" rel="noopener" title="' +
+              note +
+              '">Lighthouse ↗</a>'
+            : '<span class="txsrc lh" title="' + note + '">Lighthouse</span>';
         } else if (t.src === "issue") {
           // Payment recorded via the milestone issue (no separate Lighthouse
           // link). The issue link on the right already covers the source, so
@@ -339,9 +352,9 @@ function rowFor(g, i) {
     fmtc(g.remaining) +
     "</td>" +
     '<td class="pctcell"><span class="lbl">' +
-    pct.toFixed(0) +
-    '% paid</span><div class="minibar"><div class="f" style="width:' +
-    pct.toFixed(0) +
+    pctLabel +
+    '</span><div class="minibar"><div class="f" style="width:' +
+    Math.min(100, pct).toFixed(0) +
     '%"></div></div></td>' +
     "</tr>" +
     // Detail row
