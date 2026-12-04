@@ -2,7 +2,9 @@ name: Update Dev Fund data
 
 on:
   schedule:
-    - cron: "0 * * * *"       # top of every hour (UTC)
+    # Minute 23 of every hour (UTC). GitHub delays and drops scheduled runs
+    # at minute 0, when load peaks, and advises picking another minute.
+    - cron: "23 * * * *"
   workflow_dispatch: {}        # manual "Run workflow" button too
 
 permissions:
@@ -48,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, sys
+          import json, os, sys
           d = json.load(open("data.new.json"))
           n = len(d.get("grants", []))
           if n == 0:
@@ -56,12 +58,41 @@ jobs:
           if not d.get("disbursement_source"):
               print("::error::data is not from the Lighthouse generator "
                     "(no disbursement_source) - refusing to commit"); sys.exit(1)
+          if not d.get("headline_committed", 0) > 0:
+              print("::error::committed is 0 - proposal headers did not parse"); sys.exit(1)
+          # A sudden fall usually means an upstream format change, not real data:
+          # keep the last good file and fail loudly instead.
+          if os.path.exists("data.json"):
+              old = json.load(open("data.json"))
+              for key in ("n_grants", "headline_committed", "headline_disbursed"):
+                  was, now = old.get(key) or 0, d.get(key) or 0
+                  if was and now < was * 0.8:
+                      print(f"::error::{key} fell from {was:,.0f} to {now:,.0f} (more than 20%) - refusing to commit")
+                      sys.exit(1)
+          # Show what the feed held, and flag payouts recorded on GitHub that
+          # the feed has no minted payment for.
+          print("Lighthouse:", json.dumps(d.get("lighthouse")))
+          s = d.get("summary") or {}
+          print(f"Issued, not minted: {s.get('issued_not_minted', 0):,.0f} CC; "
+                f"expired or withdrawn: {s.get('closed_unpaid', 0):,.0f} CC; "
+                f"payments without a grant: {len(d.get('unmatched_payments') or [])}")
+          rec = d.get("reconciliation") or {}
+          miss = rec.get("missing_from_feed") or []
+          if miss:
+              print(f"::warning::{len(miss)} payouts recorded on GitHub have no minted payment in the Lighthouse feed "
+                    f"(about {rec.get('missing_amount_scheduled', 0):,.0f} CC scheduled): "
+                    + ", ".join(f"#{m['issue']} {m['date']} ({m['in_feed']})" for m in miss[:40]))
           print(f"OK: {n} grants, {d.get('n_tx',0)} payments, "
                 f"disbursed {d.get('headline_disbursed',0):,.0f}")
           PY
 
       # ---- Votes (votes.json): GitVote tallies from PRs + milestone issues ----
+      # A votes failure must not hold back data.json: both votes steps may fail
+      # (continue-on-error), and votes.json is committed only when both passed.
       - name: Rebuild votes.json from the dev fund repo
+        id: votes_build
+        continue-on-error: true
+        timeout-minutes: 20
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -76,33 +107,89 @@ jobs:
           print("total:", d.get("n_votes"),
                 "| in progress:", d.get("n_in_progress"),
                 "| passed:", d.get("n_passed"),
-                "| failed:", d.get("n_failed"))
+                "| failed:", d.get("n_failed"),
+                "| votes held incl. re-votes:", d.get("n_rounds"))
           PY
 
       - name: Validate votes.json
+        id: votes_validate
+        if: steps.votes_build.outcome == 'success'
+        continue-on-error: true
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, sys
+          import json, os, sys
+          def fail(msg):
+              print(f"::error::votes.json: {msg} - keeping the last good votes.json"); sys.exit(1)
           d = json.load(open("votes.new.json"))
-          if "votes" not in d:
-              print("::error::votes.json has no 'votes' key"); sys.exit(1)
-          print(f"OK: {d.get('n_votes',0)} votes")
+          votes = d.get("votes")
+          if not isinstance(votes, list) or not votes:
+              fail("no votes")
+          n = len(votes)
+          by = {s: sum(1 for v in votes if v.get("status") == s) for s in ("in_progress", "passed", "failed")}
+          if sum(by.values()) != n:
+              fail("a vote has an unknown status")
+          if [d.get(k) for k in ("n_votes", "n_in_progress", "n_passed", "n_failed")] != \
+                  [n, by["in_progress"], by["passed"], by["failed"]]:
+              fail("the totals do not match the votes listed")
+          for v in votes:
+              if not (v.get("title") and v.get("url") and isinstance(v.get("number"), int)
+                      and all(isinstance(v.get(k), (int, float)) for k in ("favor", "against", "threshold"))):
+                  fail(f"malformed record for #{v.get('number')}")
+          # Votes in favour but 0% in favour means GitVote changed its wording again.
+          zero = [v["number"] for v in votes if (v.get("counts") or {}).get("favor", 0) > 0 and not v["favor"] > 0]
+          if zero:
+              fail(f"{len(zero)} votes show votes in favour but 0% in favour: {zero[:20]}")
+          # A sudden fall usually means a format or API change, not real data.
+          if os.path.exists("votes.json"):
+              was = json.load(open("votes.json")).get("n_votes") or 0
+              if was and n < was * 0.8:
+                  fail(f"vote count fell from {was} to {n} (more than 20%)")
+          print(f"OK: {n} votes ({by['in_progress']} in progress, {by['passed']} passed, {by['failed']} failed)")
           PY
 
-      # ---- Commit whichever of the two files actually changed ----
+      # ---- Commit data.json, and votes.json when both votes steps passed ----
       - name: Commit if changed
+        env:
+          VOTES_OK: ${{ steps.votes_build.outcome == 'success' && steps.votes_validate.outcome == 'success' }}
+          VOTES_BUILD: ${{ steps.votes_build.outcome }}
+          VOTES_VALIDATE: ${{ steps.votes_validate.outcome }}
         run: |
           set -euo pipefail
           mv data.new.json data.json
-          mv votes.new.json votes.json
-          if git diff --quiet -- data.json votes.json; then
-            echo "::warning::no changes to data.json or votes.json - nothing committed."
+          files=(data.json)
+          what="data + votes"
+          if [ "$VOTES_OK" = "true" ]; then
+            mv votes.new.json votes.json
+            files+=(votes.json)
+          else
+            echo "::warning::votes.json not updated (build: $VOTES_BUILD, validate: $VOTES_VALIDATE) - committing data.json only."
+            rm -f votes.new.json
+            what="data"
+          fi
+          if git diff --quiet -- "${files[@]}"; then
+            echo "::warning::no changes to ${files[*]} - nothing committed."
             exit 0
           fi
           git config user.name  "devfund-data-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data.json votes.json
-          git commit -m "chore(data): refresh dev fund data + votes ($(date -u +%Y-%m-%dT%H:%MZ))"
-          git push
-          echo "Committed and pushed updated data.json / votes.json."
+          git add "${files[@]}"
+          git commit -m "chore(data): refresh dev fund $what ($(date -u +%Y-%m-%dT%H:%MZ))"
+          # Rebase onto anything pushed during the build, and retry: GitHub
+          # rejected a push on 3 Dec ("[remote rejected] main -> main").
+          branch="$GITHUB_REF_NAME"
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin "$branch"; then
+              git rebase --abort || true
+              echo "::error::could not rebase onto origin/$branch (a conflicting change to ${files[*]}?) - the next run will rebuild"
+              exit 1
+            fi
+            if git push origin "HEAD:$branch"; then
+              echo "Committed and pushed ${files[*]} (attempt $attempt)."
+              exit 0
+            fi
+            echo "::warning::push attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+          done
+          echo "::error::push failed 3 times"
+          exit 1
