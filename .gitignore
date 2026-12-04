@@ -1,0 +1,7 @@
+# Local secrets, such as the Lighthouse API key. Never commit these.
+.env*
+!.env.example
+
+# Python bytecode
+__pycache__/
+*.pyc
