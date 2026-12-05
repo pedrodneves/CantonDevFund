@@ -2,21 +2,54 @@ name: Update Dev Fund data
 
 on:
   schedule:
-    # Minute 23 of every hour (UTC). GitHub delays and drops scheduled runs
-    # at minute 0, when load peaks, and advises picking another minute.
+    # GitHub runs this schedule only a few times a day, so builds come hourly
+    # from the chain below (each run queues the next); the schedule restarts
+    # the chain if it ever stops.
     - cron: "23 * * * *"
-  workflow_dispatch: {}        # manual "Run workflow" button too
+  workflow_dispatch:           # the "Run workflow" button builds at once
+    inputs:
+      after_an_hour:
+        description: "Wait an hour before building (set by the hourly chain)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
-
-concurrency:
-  group: update-data
-  cancel-in-progress: false
+  actions: write               # to queue the next hourly run
 
 jobs:
-  build:
+  # A run queued by the chain waits here for the "hourly" environment's
+  # 55-minute timer, which holds no runner while it waits.
+  wait:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.after_an_hour }}
     runs-on: ubuntu-latest
+    environment: hourly
+    steps:
+      - name: Wait out the hour
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The environment's timer has normally used up the hour already. If it
+          # did not hold this run, wait here, so builds never come more than hourly.
+          created=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json createdAt --jq .createdAt 2>/dev/null || true)
+          if [ -n "$created" ]; then
+            left=$(( $(date -u -d "$created" +%s) + 3000 - $(date -u +%s) ))
+          else
+            left=3000   # the run's start time is unknown: wait the whole time rather than build early
+          fi
+          if [ "$left" -gt 0 ]; then
+            echo "::warning::the hourly environment's timer did not hold this run - waiting ${left}s here"
+            sleep "$left"
+          fi
+          echo "An hour has passed since the last build."
+
+  build:
+    needs: wait
+    if: ${{ !cancelled() && needs.wait.result != 'failure' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: update-data
+      cancel-in-progress: false
     steps:
       - name: Check out site repo
         uses: actions/checkout@v4
@@ -167,17 +200,34 @@ jobs:
             rm -f votes.new.json
             what="data"
           fi
-          if git diff --quiet -- "${files[@]}"; then
+          # The dashboard's row files (dash/), made from the data.json and votes.json
+          # committed here. If they fail their checks, the site still updates, the
+          # dashboard keeps its last files, and the run is marked failed.
+          dash_ok=true
+          rm -rf dash.new
+          if python3 scripts/make_dash_data.py data.json votes.json dash.new; then
+            rm -rf dash
+            mv dash.new dash
+            files+=(dash)
+            what="$what + dashboard"
+          else
+            echo "::error::the dashboard files failed their checks - committing ${files[*]} only; the dashboard keeps its last files."
+            rm -rf dash.new
+            dash_ok=false
+          fi
+          git add -A -- "${files[@]}"
+          if git diff --cached --quiet; then
             echo "::warning::no changes to ${files[*]} - nothing committed."
+            [ "$dash_ok" = true ] || exit 1
             exit 0
           fi
           git config user.name  "devfund-data-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add "${files[@]}"
           git commit -m "chore(data): refresh dev fund $what ($(date -u +%Y-%m-%dT%H:%MZ))"
           # Rebase onto anything pushed during the build, and retry: GitHub
           # rejected a push on 3 Dec ("[remote rejected] main -> main").
           branch="$GITHUB_REF_NAME"
+          pushed=false
           for attempt in 1 2 3; do
             if ! git pull --rebase origin "$branch"; then
               git rebase --abort || true
@@ -186,10 +236,44 @@ jobs:
             fi
             if git push origin "HEAD:$branch"; then
               echo "Committed and pushed ${files[*]} (attempt $attempt)."
-              exit 0
+              pushed=true
+              break
             fi
             echo "::warning::push attempt $attempt of 3 failed"
             if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
           done
-          echo "::error::push failed 3 times"
+          if [ "$pushed" != true ]; then
+            echo "::error::push failed 3 times"
+            exit 1
+          fi
+          [ "$dash_ok" = true ] || exit 1
+
+  # Queue the next build, an hour from now, whether this one passed or failed.
+  next:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Queue the next hourly build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One chain at a time: a run already waiting or queued builds next.
+          waiting=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update-data.yml --limit 30 \
+            --json databaseId,status \
+            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID) | select(.status == \"waiting\" or .status == \"queued\" or .status == \"pending\" or .status == \"requested\")] | length")
+          if [ "$waiting" -gt 0 ]; then
+            echo "Another run is already waiting to build - not queuing a second."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if gh workflow run update-data.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f after_an_hour=true; then
+              echo "Queued the next build; it starts when the hourly environment's timer ends."
+              exit 0
+            fi
+            echo "::warning::queuing attempt $attempt of 3 failed"
+            sleep $((attempt * 20))
+          done
+          echo "::error::could not queue the next hourly build - the schedule will restart the chain"
           exit 1
