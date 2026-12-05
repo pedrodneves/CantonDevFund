@@ -128,9 +128,11 @@ def differs(a, b, raw):
     """True if two totals differ by more than the cent rounding of the amounts in `raw` explains.
 
     exact() keeps an amount to the cent, so each amount it rounded may move a total by up to
-    half a cent; whole and half-CC amounts are compared exactly."""
+    half a cent. A further cent allows for adding the same amounts in another order, which
+    can move a float total of hundreds of millions by a little; no real disagreement is
+    smaller than a cent, since every row is kept to the cent."""
     rounded = sum(1 for x in raw if exact(x) != float(x or 0))
-    return abs(a - b) > 0.005 * rounded + 1e-6
+    return abs(a - b) > 0.005 * rounded + 0.01
 
 
 def check(d, v, out):

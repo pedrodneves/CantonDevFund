@@ -276,6 +276,7 @@ jobs:
     needs: [wait, build]
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Queue the next hourly build
         env:
@@ -284,17 +285,21 @@ jobs:
           set -uo pipefail
           # One chain at a time, and the newest run carries it on: skip queuing when another
           # run on this branch is already waiting to build, or is newer than this one and not
-          # finished. Run ids grow with creation time.
+          # finished. Run ids grow with creation time. A run made more than 3 hours ago that
+          # has still not finished is stuck, and does not count: a chained run waits about an
+          # hour and builds in minutes.
+          # Each step below is tried 5 times over about 5 minutes, so a short GitHub outage
+          # does not end the chain.
           others=""
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if others=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update-data.yml --branch "$GITHUB_REF_NAME" --limit 30 \
-                --json databaseId,status \
-                --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .status != \"completed\") | select(.databaseId > $GITHUB_RUN_ID or .status == \"waiting\" or .status == \"queued\" or .status == \"pending\" or .status == \"requested\")] | length"); then
+                --json databaseId,status,createdAt \
+                --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .status != \"completed\") | select((.createdAt | fromdateiso8601) > now - 10800) | select(.databaseId > $GITHUB_RUN_ID or .status == \"waiting\" or .status == \"queued\" or .status == \"pending\" or .status == \"requested\")] | length"); then
               break
             fi
             others=""
-            echo "::warning::listing runs, attempt $attempt of 3, failed"
-            sleep $((attempt * 20))
+            echo "::warning::listing runs, attempt $attempt of 5, failed"
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 30)); fi
           done
           if [ -n "$others" ] && [ "$others" -gt 0 ]; then
             echo "Another run is waiting to build, or is newer than this one - it carries the hourly builds on."
@@ -302,13 +307,13 @@ jobs:
           fi
           # If the runs could not be listed, queue anyway: a spare run stops at its own check.
           [ -n "$others" ] || echo "::warning::could not list the workflow's runs - queuing the next build anyway"
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if gh workflow run update-data.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f after_an_hour=true; then
               echo "Queued the next build; it starts when the hourly environment's timer ends."
               exit 0
             fi
-            echo "::warning::queuing attempt $attempt of 3 failed"
-            sleep $((attempt * 20))
+            echo "::warning::queuing attempt $attempt of 5 failed"
+            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 30)); fi
           done
-          echo "::error::could not queue the next hourly build - the schedule will restart the chain"
+          echo "::error::could not queue the next hourly build - the schedule will restart the chain, or start it with Run workflow"
           exit 1
