@@ -19,7 +19,10 @@ permissions:
 
 jobs:
   # A run queued by the chain waits here for the "hourly" environment's
-  # 55-minute timer, which holds no runner while it waits.
+  # 55-minute timer, which holds no runner while it waits. The environment must
+  # keep that timer, and must not be deleted or renamed, even though each wait
+  # adds an entry to the repository's Deployments list. To stop the hourly
+  # builds, disable this workflow: cancelling a waiting run does not stop them.
   wait:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.after_an_hour }}
     runs-on: ubuntu-latest
@@ -51,8 +54,12 @@ jobs:
       group: update-data
       cancel-in-progress: false
     steps:
+      # The branch as it is now, not as it was when the run was queued an hour ago:
+      # data pushed in between would otherwise make this run's push conflict.
       - name: Check out site repo
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -215,11 +222,19 @@ jobs:
             rm -rf dash.new
             dash_ok=false
           fi
+          # Stale votes or dashboard files still let the rest through, but mark the run failed.
+          finish() {
+            [ "$dash_ok" = true ] || exit 1
+            if [ "$VOTES_OK" != "true" ]; then
+              echo "::error::votes.json was not updated (build: $VOTES_BUILD, validate: $VOTES_VALIDATE) - the site and dashboard show the last good votes"
+              exit 1
+            fi
+            exit 0
+          }
           git add -A -- "${files[@]}"
           if git diff --cached --quiet; then
             echo "::warning::no changes to ${files[*]} - nothing committed."
-            [ "$dash_ok" = true ] || exit 1
-            exit 0
+            finish
           fi
           git config user.name  "devfund-data-bot"
           git config user.email "actions@users.noreply.github.com"
@@ -229,7 +244,13 @@ jobs:
           branch="$GITHUB_REF_NAME"
           pushed=false
           for attempt in 1 2 3; do
-            if ! git pull --rebase origin "$branch"; then
+            # A failed fetch is retried like a failed push; only a failed rebase is a conflict.
+            if ! git fetch origin "$branch"; then
+              echo "::warning::fetch attempt $attempt of 3 failed"
+              if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+              continue
+            fi
+            if ! git rebase "origin/$branch"; then
               git rebase --abort || true
               echo "::error::could not rebase onto origin/$branch (a conflicting change to ${files[*]}?) - the next run will rebuild"
               exit 1
@@ -246,27 +267,41 @@ jobs:
             echo "::error::push failed 3 times"
             exit 1
           fi
-          [ "$dash_ok" = true ] || exit 1
+          finish
 
-  # Queue the next build, an hour from now, whether this one passed or failed.
+  # Queue the next build, an hour from now, whether this one passed or failed,
+  # and even if it was cancelled. Only main runs hourly. If the wait itself
+  # failed (the environment refused the job), stop rather than loop.
   next:
-    needs: build
-    if: ${{ !cancelled() }}
+    needs: [wait, build]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - name: Queue the next hourly build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          # One chain at a time: a run already waiting or queued builds next.
-          waiting=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update-data.yml --limit 30 \
-            --json databaseId,status \
-            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID) | select(.status == \"waiting\" or .status == \"queued\" or .status == \"pending\" or .status == \"requested\")] | length")
-          if [ "$waiting" -gt 0 ]; then
-            echo "Another run is already waiting to build - not queuing a second."
+          set -uo pipefail
+          # One chain at a time, and the newest run carries it on: skip queuing when another
+          # run on this branch is already waiting to build, or is newer than this one and not
+          # finished. Run ids grow with creation time.
+          others=""
+          for attempt in 1 2 3; do
+            if others=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update-data.yml --branch "$GITHUB_REF_NAME" --limit 30 \
+                --json databaseId,status \
+                --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .status != \"completed\") | select(.databaseId > $GITHUB_RUN_ID or .status == \"waiting\" or .status == \"queued\" or .status == \"pending\" or .status == \"requested\")] | length"); then
+              break
+            fi
+            others=""
+            echo "::warning::listing runs, attempt $attempt of 3, failed"
+            sleep $((attempt * 20))
+          done
+          if [ -n "$others" ] && [ "$others" -gt 0 ]; then
+            echo "Another run is waiting to build, or is newer than this one - it carries the hourly builds on."
             exit 0
           fi
+          # If the runs could not be listed, queue anyway: a spare run stops at its own check.
+          [ -n "$others" ] || echo "::warning::could not list the workflow's runs - queuing the next build anyway"
           for attempt in 1 2 3; do
             if gh workflow run update-data.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f after_an_hour=true; then
               echo "Queued the next build; it starts when the hourly environment's timer ends."
