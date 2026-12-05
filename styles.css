@@ -275,6 +275,13 @@ footer.pg { color: var(--slate); font-size: 12px; margin-top: 36px; text-align: 
   .brand-divider { display: none; }
   .brand .logo { height: 36px; }
   .barchart { gap: 8px; }
+  /* The vote filters wrap rather than run past the card. */
+  .votes-controls .vfilter { flex-wrap: wrap; }
+}
+/* Narrower than the ledger table needs, it scrolls inside its card instead
+   of widening the page (its header then no longer sticks). */
+@media (max-width: 760px) {
+  #ledger { overflow-x: auto; }
 }
 
 /* ---- Tabs (Financials / Votes) ---------------------------- */
