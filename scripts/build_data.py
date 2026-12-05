@@ -15,7 +15,10 @@ which needs an API key:
      its acceptance vote is open, passed or failed. A milestone with a
      minted payment is paid, whatever its labels say.
   3. Payments: Lighthouse dev-fund coupons (on-chain). A coupon minted by its
-     grantee is paid; one of 100 CC or less is a test transfer. Expired,
+     grantee is paid. One of 100 CC or less is a test transfer: the fund
+     manager checks the wallet with 10 CC and sends the rest less those 10 CC,
+     so a test transfer tied to a grant is part of its payment and counts as
+     paid; one tied to no grant is listed apart ("test_transfers_unlinked"). Expired,
      withdrawn or rejected coupons went back to the fund (data.json
      "closed_unpaid"); any other state is issued, not minted yet
      ("issued_not_minted"). Every coupon is counted by status (data.json
@@ -480,10 +483,11 @@ LH_HASH_RE = re.compile(r"(?<![\w/])#(\d{1,5})\b")  # a PR or an issue: resolved
 LH_MS_RE = re.compile(r"Milestone\s*(\d+)", re.I)
 
 # A minted coupon of this many CC or less is a test transfer, whatever its
-# reason says (some real payouts have "Test for" in their reason).
+# reason says (some real payouts have "Test for" in their reason). It is paid
+# when it is tied to a grant, as the first part of that grant's payment.
 LH_TEST_MAX_CC = 100
 # Coupon states that end without a mint (the amount goes back to the fund).
-# "minted" (over 100 CC) is paid; a state in neither is issued, not minted yet.
+# "minted" is paid; a state in neither is issued, not minted yet.
 LH_CLOSED_UNPAID = {"expired", "withdrawn", "rejected", "cancelled", "canceled", "failed"}
 LH_MAX_PAGES = 300
 
@@ -529,7 +533,8 @@ def parse_lighthouse_event(ev):
     """One Lighthouse coupon -> a record with its kind. No event is dropped
     here; the caller counts every kind:
       minted  minted by the grantee, more than 100 CC: paid
-      test    minted, 100 CC or less: a test transfer, not paid
+      test    minted, 100 CC or less: a test transfer, paid when it is tied
+              to a grant (the first part of that payment), else listed apart
       closed  expired, withdrawn or rejected: never paid, back in the fund
       issued  any other state: issued by the fund manager, not minted yet
               (or a state this script does not know: see lighthouse.by_status)
@@ -574,7 +579,8 @@ def cached_coupons(d):
     """The coupons of an earlier data.json, parsed again as feed events."""
     if "payments" in d:
         rows = [dict(p, status=p.get("status") or "minted") for p in d["payments"]]
-        rows += [p for p in (d.get("closed_unpaid") or []) + (d.get("issued_not_minted") or []) if p.get("status")]
+        rows += [p for p in (d.get("closed_unpaid") or []) + (d.get("issued_not_minted") or [])
+                 + (d.get("test_transfers_unlinked") or []) if p.get("status")]
     else:  # data.json from the earlier generator
         rows = [{"pr_ref": g["pr"], "issue": t.get("issue"), "ms": t.get("ms"), "amt": t["amt"],
                  "date": t.get("date", ""), "status": "minted"} for g in d.get("grants", []) for t in g.get("tx", [])]
@@ -598,8 +604,24 @@ def load_payments(cache_path):
     if cache_path:
         d = json.load(open(cache_path))
         recs = cached_coupons(d)
-        log(f"  {sum(1 for r in recs if r['kind'] == 'minted')} payments from cache {cache_path} "
+        kinds = Counter(r["kind"] for r in recs)
+        log(f"  {kinds['minted']} payments and {kinds['test']} test transfers from cache {cache_path} "
             f"(generated {d.get('generated_at')})")
+        # A data.json written before test transfers were kept as rows lists them
+        # in its Lighthouse counts only, so they cannot be read back from it;
+        # one from the earlier generator has paid rows only.
+        counted = (((d.get("lighthouse") or {}).get("by_kind") or {}).get("test") or {}).get("n") or 0
+        if "payments" not in d:
+            log("  ! this cache predates the Lighthouse rows: test transfers and unpaid coupons cannot be read "
+                "back from it, so paid comes out short. Build with LIGHTHOUSE_API_KEY for full figures.")
+        elif counted > kinds["test"]:
+            log(f"  ! this cache holds {kinds['test']} of the {counted} test transfers Lighthouse had: the "
+                "missing ones are left out of paid. Build with LIGHTHOUSE_API_KEY for full figures.")
+        elif not d.get("lighthouse"):
+            # Every live build records its Lighthouse counts; a file without
+            # them was built from an older cache and may be missing payments.
+            log("  ! this cache has no Lighthouse counts to check it against: paid may come out short. "
+                "Build with LIGHTHOUSE_API_KEY for full figures.")
         return recs, d.get("payments_fetched_at") or d.get("generated_at"), d.get("lighthouse")
     events, pages = fetch_lighthouse_events()
     recs = [parse_lighthouse_event(e) for e in events]
@@ -619,7 +641,7 @@ def load_payments(cache_path):
 
 # data.json fields of a payment, and of a coupon that was not paid.
 PAYMENT_KEYS = ("pr_ref", "issue", "ms", "amt", "date", "reason", "grant", "contract_id", "update_id", "status",
-                "event_time", "lighthouse_url", "comment_url", "attributed_by")
+                "test", "event_time", "lighthouse_url", "comment_url", "attributed_by")
 UNPAID_KEYS = ("date", "amt", "status", "test", "issue", "grant", "pr_ref", "ms", "reason", "contract_id", "update_id",
                "event_time", "lighthouse_url", "comment_url", "attributed_by")
 
@@ -1097,7 +1119,6 @@ def build(payments_cache=None):
 
     log("Payments...")
     coupons, payments_at, lh_diag = load_payments(payments_cache)
-    payments = [p for p in coupons if p["kind"] == "minted"]   # paid
     tests = [p for p in coupons if p["kind"] == "test"]        # minted, 100 CC or less
     closed = [p for p in coupons if p["kind"] == "closed"]     # expired, withdrawn, rejected: back in the fund
     issued = [p for p in coupons if p["kind"] == "issued"]     # issued, not minted yet
@@ -1146,12 +1167,24 @@ def build(payments_cache=None):
         return grant_named_by_issue(n, other_issues, resolve)
     log("Payments -> milestone issues...")
     update_sizes = Counter(p["update_id"] for p in coupons if p.get("update_id"))  # coupons per transaction
+    attribute_coupons(coupons, coupon_links, tx_links, issue_to_pr, resolve, issue_grant, update_sizes,
+                      report=False)
+    # A test transfer tied to a grant is the first part of that grant's payment:
+    # the fund manager checks the wallet with 10 CC, then sends the rest less
+    # those 10 CC (10 + 699,990 for a 700,000 CC milestone). So it counts as
+    # paid. One tied to no grant (a check of the fund's own setup) is listed
+    # apart and not paid.
+    payments = [p for p in coupons if p["kind"] == "minted" or (p["kind"] == "test" and p["grant"])]
+    tests_unlinked = [p for p in tests if not p["grant"]]
+    # The same attribution again over the payments alone (it gives the same
+    # result), so the counts and warnings cover exactly what is paid.
     by_rule, disagreements = attribute_coupons(payments, coupon_links, tx_links, issue_to_pr, resolve, issue_grant,
                                                update_sizes)
-    attribute_coupons(tests + closed + issued, coupon_links, tx_links, issue_to_pr, resolve, issue_grant, update_sizes,
-                      report=False)
     log("  payments by rule: " + ", ".join(f"{k} {v}" for k, v in sorted(by_rule.items())) +
         f"; {len(disagreements)} where the GitHub link and the reason disagree")
+    for p in tests_unlinked:
+        log(f"  test transfer tied to no grant, not counted as paid: {p['date']} {p['amt']:,.2f} CC "
+            f"{p['reason'][:80]!r}")
     for p in payments:
         if not p["grant"]:
             log(f"  ! no grant for {p['date']} {p['amt']:,.0f} CC (issue {p['issue']}): {p['reason'][:100]!r}")
@@ -1159,11 +1192,14 @@ def build(payments_cache=None):
     for p in payments:
         if p["grant"] and p.get("issue"):
             paid_issues[p["issue"]] += p["amt"]
+    # Only a real payment makes a milestone paid: a test transfer can come a day
+    # before the rest of the payment.
+    main_paid_issues = {p["issue"] for p in payments if p["grant"] and p.get("issue") and p["kind"] == "minted"}
 
     # -- Cross-check: payouts recorded on GitHub ("Paid via <link>") whose
     #    issue has no minted payment. Amounts are the milestone's scheduled
     #    amount, an estimate only (tranches and amendments pay less).
-    minted_issues = {p["issue"] for p in payments if p.get("issue")}
+    minted_issues = {p["issue"] for p in payments if p.get("issue") and p["kind"] == "minted"}
     issued_issues = {p["issue"] for p in issued if p.get("issue")}
     by_coupon = {p["contract_id"]: p for p in coupons if p.get("contract_id")}
     by_update = defaultdict(list)
@@ -1213,7 +1249,8 @@ def build(payments_cache=None):
         milestones[key] = m
     for m in milestones.values():
         m["paid"] = round(paid_issues.get(m["issue"], 0.0), 2)
-        m["status"] = ("paid" if m["paid"] else "voting" if m["vote"] == "open" else "accepted" if m["vote"] == "passed"
+        m["status"] = ("paid" if m["issue"] in main_paid_issues else "voting" if m["vote"] == "open"
+                       else "accepted" if m["vote"] == "passed"
                        else "failed" if m["vote"] == "failed" else "closed" if m["state"] == "closed" else "open")
 
     # -- Per-grant figures
@@ -1230,17 +1267,20 @@ def build(payments_cache=None):
         ms = sorted(ms_by_pr.get(pr, []),
                     key=lambda m: (m["n"] if m["n"] is not None else 99, month_order(m["month"]), m["issue"]))
         g["milestones"] = [{**{k: m[k] for k in ("n", "issue", "url", "state", "ms_title", "month", "label", "amount", "paid", "status", "vote")},
-                            "paid_flag": bool(m["paid"])} for m in ms]
+                            "paid_flag": m["status"] == "paid"} for m in ms]
         for m in g["milestones"]:
             m["paid"], m["paid_cc"] = m.pop("paid_flag"), m["paid"]
         txs = []
-        for p in sorted(pay_by_pr.get(pr, []), key=lambda x: x["date"]):
+        # In mint order: a test transfer comes before the payment it checks the wallet for.
+        for p in sorted(pay_by_pr.get(pr, []), key=lambda x: (x["date"], x.get("event_time") or "")):
             msr = next((m for m in ms if m["issue"] == p.get("issue")), None)
             url = f"https://github.com/{REPO}/issues/{p['issue']}" if p.get("issue") else None
+            label = msr["label"] if msr else (f"Milestone {p['ms']}" if p.get("ms") else "On-chain payment")
             txs.append({"amt": p["amt"], "date": p["date"], "url": url, "src": "lighthouse", "issue": p.get("issue"),
                         "issue_url": url, "ms": p.get("ms") or (msr["n"] if msr else None),
                         "ms_title": msr["ms_title"] if msr else "",
-                        "label": msr["label"] if msr else (f"Milestone {p['ms']}" if p.get("ms") else "On-chain payment"),
+                        "test": p["kind"] == "test",
+                        "label": f"Test transfer · {label}" if p["kind"] == "test" else label,
                         "lighthouse_url": LIGHTHOUSE_COUPON + p["contract_id"] if p.get("contract_id") else None,
                         "comment_url": p.get("comment_url")})
         g["tx"], g["ntx"] = txs, len(txs)
@@ -1253,7 +1293,7 @@ def build(payments_cache=None):
         # parts add up to committed (plus anything paid above it).
         b, rest = {"paid": g["disbursed"]}, g["committed"] - g["disbursed"]
         for st in ("accepted", "voting", "failed"):
-            want = sum(m["amount"] or 0 for m in ms if m["status"] == st)
+            want = sum(max((m["amount"] or 0) - (m["paid"] or 0), 0) for m in ms if m["status"] == st)
             b[st] = min(want, max(rest, 0.0))
             rest -= b[st]
         b["not_yet"] = max(rest, 0.0)
@@ -1392,16 +1432,19 @@ def build(payments_cache=None):
             "teams_repeat": sum(1 for v in grants_per_team.values() if v > 1),
             "payments": len(payments), "payments_linked_share": round(linked / total_paid, 4) if total_paid else None,
             "recurring_grants": sum(1 for g in glist if g["recurring"]),
-            # Minted (over 100 CC) is paid. Issued coupons are released by the
-            # fund manager but not minted by the grantee yet; expired,
-            # withdrawn or rejected ones went back to the fund. Both are shown
-            # apart, never in paid; so are test transfers (100 CC or less).
+            # Minted is paid, with test transfers (100 CC or less) only when they
+            # are tied to a grant. Issued coupons are released by the fund
+            # manager but not minted by the grantee yet; expired, withdrawn or
+            # rejected ones went back to the fund. Both are shown apart, never
+            # in paid; so are test transfers tied to no grant.
             "issued_not_minted": round(sum(p["amt"] for p in issued), 2),
             "issued_not_minted_n": len(issued),
             "closed_unpaid": round(sum(p["amt"] for p in closed), 2),
             "closed_unpaid_n": len(closed),
-            "test_mints": round(sum(p["amt"] for p in tests), 2),
-            "test_mints_n": len(tests),
+            "test_transfers_paid": round(sum(p["amt"] for p in payments if p["kind"] == "test"), 2),
+            "test_transfers_paid_n": sum(1 for p in payments if p["kind"] == "test"),
+            "test_transfers_unlinked": round(sum(p["amt"] for p in tests_unlinked), 2),
+            "test_transfers_unlinked_n": len(tests_unlinked),
             "github_payouts_missing_from_feed": len(missing),
         },
         "budget": budget,
@@ -1421,6 +1464,8 @@ def build(payments_cache=None):
         "attribution": {"by_rule": dict(by_rule), "disagreements": disagreements},
         "closed_unpaid": [coupon_out(p, UNPAID_KEYS) for p in sorted(closed, key=lambda p: p["event_time"])],
         "issued_not_minted": [coupon_out(p, UNPAID_KEYS) for p in sorted(issued, key=lambda p: p["event_time"])],
+        "test_transfers_unlinked": [coupon_out(p, UNPAID_KEYS)
+                                    for p in sorted(tests_unlinked, key=lambda p: p["event_time"])],
         "reconciliation": {
             "github_payouts": sum(len(v) for v in gh_paid.values()),
             "github_payout_issues": len(gh_paid),

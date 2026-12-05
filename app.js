@@ -22,9 +22,11 @@ function fmt(n) {
   return "" + Math.round(n);
 }
 
-// Full number with thousands separators (e.g. 12,000,000).
+// Full number with thousands separators (e.g. 12,000,000). A coupon can carry
+// half a CC (1,064,188.5), so up to two decimals show and a grant's payments
+// add up to its total.
 function fmtc(n) {
-  return Math.round(n).toLocaleString();
+  return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
 /* ---- Boot ------------------------------------------------- */
@@ -146,7 +148,8 @@ function renderConcentration() {
 function renderMonths() {
   const mo = Object.entries(DATA.by_month);
   const mmax = Math.max.apply(null, mo.map(([, v]) => v).concat([1]));
-  document.getElementById("months").innerHTML = mo
+  const chart = document.getElementById("months");
+  chart.innerHTML = mo
     .map(
       ([m, v]) =>
         '<div class="col"><div class="bar" style="height:' +
@@ -158,6 +161,21 @@ function renderMonths() {
         "</div></div>"
     )
     .join("");
+  // Once the months no longer fit, the chart scrolls sideways: show the
+  // latest. Again whenever the chart gets a new width (it is first drawn with
+  // none if the Votes tab is open, and a phone can turn). Its width is 0
+  // while the Votes tab hides it: coming back keeps the reader's place.
+  let width = chart.clientWidth;
+  chart.scrollLeft = chart.scrollWidth;
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      const w = chart.clientWidth;
+      if (w && w !== width) {
+        width = w;
+        chart.scrollLeft = chart.scrollWidth;
+      }
+    }).observe(chart);
+  }
 }
 
 /* ---- Ledger controls (search + sort) ---------------------- */
