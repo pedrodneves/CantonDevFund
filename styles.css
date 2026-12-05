@@ -129,15 +129,20 @@ h2 {
 .sharelegend b { color: var(--text); font-weight: 700; margin: 0 4px; }
 
 /* ---- Monthly disbursement chart --------------------------- */
-.barchart { display: flex; align-items: flex-end; gap: 16px; height: 170px; padding-top: 24px; }
-.barchart .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+/* A column per month, at least 44px wide: once they no longer fit, the chart
+   scrolls sideways (app.js shows the latest month first). */
+.barchart {
+  display: flex; align-items: flex-end; gap: 16px; height: 170px; padding-top: 24px;
+  overflow-x: auto; scrollbar-color: var(--border-soft) transparent;
+}
+.barchart .col { flex: 1 0 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
 .barchart .bar {
   width: 100%; max-width: 70px;
   background: linear-gradient(180deg, var(--green), #2ea866);
   border-radius: 8px 8px 0 0; position: relative; min-height: 4px;
 }
 .barchart .val { position: absolute; top: -20px; left: 0; right: 0; text-align: center; font-size: 12px; font-weight: 700; color: var(--green); }
-.barchart .lab { font-size: 11px; color: var(--slate); margin-top: 8px; }
+.barchart .lab { font-size: 11px; color: var(--slate); margin-top: 8px; white-space: nowrap; }
 
 /* ---- Ledger controls -------------------------------------- */
 .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
@@ -269,6 +274,7 @@ footer.pg { color: var(--slate); font-size: 12px; margin-top: 36px; text-align: 
   .brand { flex-direction: column; align-items: flex-start; gap: 14px; }
   .brand-divider { display: none; }
   .brand .logo { height: 36px; }
+  .barchart { gap: 8px; }
 }
 
 /* ---- Tabs (Financials / Votes) ---------------------------- */
