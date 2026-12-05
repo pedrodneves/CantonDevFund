@@ -124,6 +124,15 @@ def build(d, v):
             "votes": votes, "build": build_times}
 
 
+def differs(a, b, raw):
+    """True if two totals differ by more than the cent rounding of the amounts in `raw` explains.
+
+    exact() keeps an amount to the cent, so each amount it rounded may move a total by up to
+    half a cent; whole and half-CC amounts are compared exactly."""
+    rounded = sum(1 for x in raw if exact(x) != float(x or 0))
+    return abs(a - b) > 0.005 * rounded + 1e-6
+
+
 def check(d, v, out):
     """Refuse to write files that disagree with the pipeline's own totals."""
     g, p, votes = out["grants"], out["payments"], out["votes"]
@@ -132,12 +141,20 @@ def check(d, v, out):
         problems.append(f"{len(g)} grant rows, data.json counts {d['n_grants']}")
     if round(sum(r["committed"] for r in g)) != round(d["headline_committed"]):
         problems.append(f"committed {sum(r['committed'] for r in g):,.2f} vs data.json {d['headline_committed']:,.2f}")
+    # Every payment counts as paid, including one not yet tied to a grant; a grant's paid
+    # counts only the payments tied to it (data.json's total_disbursed_matched).
+    raw_pay = [x["amt"] for x in d["payments"]]
+    raw_grant = [x["disbursed"] for x in d["grants"]]
     paid_rows = sum(r["amount"] for r in p)
+    paid_tied = sum(r["amount"] for r in p if r["grant_pr"] is not None)
     paid_grants = sum(r["paid"] for r in g)
-    if round(paid_grants, 2) != round(d["headline_disbursed"], 2):
-        problems.append(f"grants paid {paid_grants:,.2f} vs data.json {d['headline_disbursed']:,.2f}")
-    if round(paid_rows, 2) != round(paid_grants, 2):
-        problems.append(f"payment rows add up to {paid_rows:,.2f}, grants paid {paid_grants:,.2f}")
+    matched = d.get("total_disbursed_matched", d["headline_disbursed"])
+    if differs(paid_rows, d["headline_disbursed"], raw_pay):
+        problems.append(f"payment rows add up to {paid_rows:,.2f}, data.json pays {d['headline_disbursed']:,.2f}")
+    if differs(paid_grants, matched, raw_grant):
+        problems.append(f"grants paid {paid_grants:,.2f} vs data.json {matched:,.2f} tied to grants")
+    if differs(paid_tied, paid_grants, raw_pay + raw_grant):
+        problems.append(f"payment rows tied to a grant add up to {paid_tied:,.2f}, grants paid {paid_grants:,.2f}")
     if len(p) != d["n_tx"]:
         problems.append(f"{len(p)} payment rows, data.json counts {d['n_tx']}")
     for name, rows in out.items():
@@ -203,7 +220,7 @@ def main():
         "totals": {
             "grants": len(out["grants"]),
             "committed": sum(r["committed"] for r in out["grants"]),
-            "paid": round(sum(r["paid"] for r in out["grants"]), 2),
+            "paid": round(sum(r["amount"] for r in out["payments"]), 2),
             "payments": len(out["payments"]),
             "votes": len(out["votes"]),
         },
