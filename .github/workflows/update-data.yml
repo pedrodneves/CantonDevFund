@@ -208,8 +208,9 @@ jobs:
             what="data"
           fi
           # The dashboard's row files (dash/), made from the data.json and votes.json
-          # committed here. If they fail their checks, the site still updates, the
-          # dashboard keeps its last files, and the run is marked failed.
+          # committed here. If they fail their checks, data.json and votes.json still
+          # update, the site and the dashboard keep their last files, and the run is
+          # marked failed.
           dash_ok=true
           rm -rf dash.new
           if python3 scripts/make_dash_data.py data.json votes.json dash.new; then
@@ -218,7 +219,7 @@ jobs:
             files+=(dash)
             what="$what + dashboard"
           else
-            echo "::error::the dashboard files failed their checks - committing ${files[*]} only; the dashboard keeps its last files."
+            echo "::error::the dashboard files failed their checks - committing ${files[*]} only; the site and the dashboard keep their last files."
             rm -rf dash.new
             dash_ok=false
           fi

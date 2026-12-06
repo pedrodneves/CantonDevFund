@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_votes.py — Generate votes.json for the Canton Dev Fund votes page.
+build_votes.py — Generate votes.json, the votes data behind the Canton Dev Fund dashboard.
 
 Reads every GitVote comment in canton-foundation/canton-dev-fund and keeps one
 record per issue or PR: its latest vote. Votes are held on
