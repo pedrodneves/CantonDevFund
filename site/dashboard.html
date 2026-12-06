@@ -1,0 +1,552 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+#dash-root { --dash-gutter: 0; }
+
+/* Canton Dev Fund site tokens: deep purple on near-black, Inter. */
+.cdf {
+  --bg: #03030a; --panel: #10091f; --panel2: #0c0a18; --raised: #1a1230;
+  --text: #f7f4ff; --muted: #cdb8ef; --slate: #8f86a8;
+  --purple: #7c4dff; --purple-soft: #c99cff;
+  --green: #43d17a; --green-2: #2ea866; --amber: #e0a94a; --blue: #5aa9e6; --red: #e06a6a;
+  --border: rgba(124, 77, 255, 0.65); --border-soft: rgba(201, 156, 255, 0.28); --border-faint: rgba(201, 156, 255, 0.13);
+  --grid: rgba(201, 156, 255, 0.11); --axis: rgba(201, 156, 255, 0.34); --hover: rgba(124, 77, 255, 0.06);
+  /* Chart marks: the site's hues, lightness-matched so they stay apart on the #10091f panel. */
+  --c-committed: #7c4dff; --c-committed-2: #9b7bff; --c-paid: #20ba65; --c-approved: #55a4e1;
+  --c-vote: #c8922f; --c-failed: #d05c5d; --c-open: #8f86a8; --c-closed: #6b6388; --on-fill: #05010f;
+  container-type: inline-size;
+  color-scheme: dark;
+  color: var(--text);
+  font-family: Inter, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  background:
+    radial-gradient(circle at top left, rgba(124, 77, 255, 0.22), transparent 35%),
+    linear-gradient(180deg, #03030a 0%, #070711 100%);
+  padding: 28px 20px 36px;
+}
+.cdf *, .cdf *::before, .cdf *::after { box-sizing: border-box; }
+.cdf a { color: var(--purple-soft); text-decoration: none; }
+.cdf a:not([class]):hover, .cdf a:not([class]):focus-visible { text-decoration: underline; }
+.cdf-page { max-width: 1240px; margin: 0 auto; }
+
+/* Header */
+.cdf-header { margin-bottom: 22px; }
+/* Brand cluster, as on the site: Foundation logo · divider · title. */
+.cdf-brand { display: flex; align-items: center; gap: 20px; }
+.cdf-logo { display: block; height: 44px; width: auto; flex-shrink: 0; }
+.cdf-brand-divider { width: 1px; height: 46px; background: var(--border-soft); flex-shrink: 0; }
+.cdf-brand-text { min-width: 0; }
+.cdf-header h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.15; color: var(--text); }
+.cdf-subtitle { margin: 8px 0 0; color: var(--muted); max-width: 780px; line-height: 1.5; font-size: 15px; }
+.cdf-subtitle b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cdf-source-pill { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--green); color: var(--green); border-radius: 999px; padding: 7px 12px; font-size: 12.5px; margin-top: 12px; }
+.cdf-source-pill a { color: var(--green); text-decoration: underline; }
+
+/* Headline: committed vs paid */
+.cdf-headline { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-bottom: 18px; }
+.cdf-bigbar { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; min-width: 0; }
+.cdf-lab { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.cdf-progress { position: relative; min-height: 46px; }
+.cdf-progress-track { position: relative; height: 46px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
+.cdf-progress-fill { position: relative; height: 100%; display: flex; align-items: center; padding-left: 16px; white-space: nowrap; background: linear-gradient(90deg, var(--green), var(--green-2)); color: #03110a; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+.cdf-progress-fill.cdf-out { padding-left: 0; }
+.cdf-progress-fill.cdf-out > .cdf-progress-val { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); color: var(--green); }
+.cdf-progress-pct { position: absolute; right: 16px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-bigbar-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.cdf-bigbar-foot b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cdf-hstat { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cdf-box { flex: 1; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 14px; padding: 16px 18px; }
+.cdf-n { font-size: 30px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-box .cdf-n { font-size: 26px; letter-spacing: -0.5px; }
+.cdf-n.cdf-g { color: var(--green); }
+.cdf-n.cdf-a { color: var(--amber); }
+.cdf-n.cdf-p { color: var(--purple-soft); }
+.cdf-l { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.cdf-l b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Metric row */
+.cdf-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.cdf-metric { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 14px; padding: 18px; min-width: 0; }
+
+/* Panels */
+.cdf-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin-bottom: 18px; }
+.cdf-panel { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 16px; padding: 22px; margin-bottom: 18px; min-width: 0; }
+.cdf-row > .cdf-panel { margin-bottom: 0; }
+.cdf-panel h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--purple-soft); }
+.cdf-panel h3 { margin: 22px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
+.cdf-note { margin: 0 0 16px; color: var(--slate); font-size: 13px; line-height: 1.5; }
+.cdf-note b, .cdf-foot-note b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cdf-foot-note { margin: 14px 0 0; color: var(--slate); font-size: 12.5px; line-height: 1.5; }
+
+/* Share bars (one bar split into parts) */
+.cdf-share { position: relative; min-height: 46px; }
+.cdf-share.cdf-share-sm { min-height: 32px; }
+.cdf-sharebar { display: flex; gap: 2px; height: 46px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
+.cdf-share-sm .cdf-sharebar { height: 32px; }
+.cdf-seg { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--on-fill); font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cdf-seg:hover { filter: brightness(1.12); }
+.cdf-seg-paid { background: var(--c-paid); }
+.cdf-seg-approved { background: var(--c-approved); }
+.cdf-seg-vote { background: var(--c-vote); }
+.cdf-seg-failed { background: var(--c-failed); }
+.cdf-seg-committed { background: var(--c-committed); color: #ffffff; }
+.cdf-seg-track { background: transparent; color: var(--muted); font-weight: 600; }
+.cdf-sharelegend, .cdf-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 12.5px; color: var(--muted); }
+.cdf-sharelegend { margin-top: 14px; }
+.cdf-legend { margin: 0 0 12px; }
+.cdf-sharelegend > span, .cdf-legend > span { display: inline-block; white-space: nowrap; }
+.cdf-sharelegend b, .cdf-legend b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cdf-sw { display: inline-block; vertical-align: -1px; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; }
+.cdf-sw-paid { background: var(--c-paid); }
+.cdf-sw-approved { background: var(--c-approved); }
+.cdf-sw-vote { background: var(--c-vote); }
+.cdf-sw-failed { background: var(--c-failed); }
+.cdf-sw-committed { background: var(--c-committed); }
+.cdf-sw-track { background: var(--panel2); border: 1px solid var(--border-soft); }
+.cdf-sw-line { width: 16px; height: 0; border-radius: 0; border-top: 2px solid var(--c-committed); vertical-align: middle; }
+.cdf-sw-line.cdf-sw-paid { background: none; border-top-color: var(--c-paid); }
+
+/* Charts */
+.cdf-chart { position: relative; min-height: 240px; }
+.cdf-chart.cdf-mid { min-height: 190px; }
+.cdf-chart svg { display: block; width: 100%; overflow: visible; }
+.cdf-chart .tick text, .cdf-tk { fill: var(--slate); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.cdf-chart g[font-family] { font-family: inherit; }
+.cdf-chart .domain { stroke: var(--axis); }
+.cdf-chart .tick line { stroke: var(--grid); }
+.cdf-lb { fill: var(--muted); font-size: 12px; font-family: inherit; }
+.cdf-vl { fill: var(--text); font-size: 12px; font-weight: 700; font-family: inherit; font-variant-numeric: tabular-nums; }
+.cdf-vl.cdf-vl-g { fill: var(--green); }
+.cdf-vl.cdf-vl-p { fill: var(--purple-soft); }
+.cdf-cross { stroke: var(--axis); stroke-width: 1; }
+.cdf-click { cursor: pointer; }
+.cdf-chart .cdf-hit { outline: none; }
+.cdf-chart .cdf-hit:focus-visible { stroke: var(--purple-soft); stroke-width: 2px; }
+.cdf-seg:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.cdf-empty { margin: 0; padding: 20px 0; color: var(--slate); font-size: 13px; }
+
+/* Tooltip */
+.cdf-tip { position: absolute; z-index: 5; pointer-events: none; min-width: 150px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border-soft); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); color: var(--text); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-tip[hidden] { display: none; }
+.cdf-tip-t { margin-bottom: 5px; color: var(--muted); font-size: 12px; }
+.cdf-tip-r { margin-top: 3px; }
+
+/* Tables (site ledger style) */
+.cdf-table-wrap { overflow-x: auto; }
+.cdf-scroll { max-height: 440px; overflow-y: auto; scroll-padding-top: 44px; }
+.cdf-ltable { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 13px; }
+.cdf-ltable.cdf-wide { min-width: 860px; }
+.cdf-ltable thead th { position: sticky; top: 0; z-index: 1; padding: 11px 12px; background: var(--panel); border-bottom: 1px solid var(--border); text-align: left; color: var(--slate); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+.cdf-ltable thead th.r { text-align: right; }
+.cdf-ltable tbody td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+.cdf-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-num.c { color: var(--purple-soft); }
+.cdf-num.d { color: var(--green); font-weight: 700; }
+.cdf-num.r { color: var(--amber); }
+.cdf-num.z { color: var(--slate); font-weight: 400; }
+.cdf-org { font-weight: 700; }
+.cdf-nm { margin-top: 1px; color: var(--slate); font-size: 11.5px; line-height: 1.35; }
+.cdf-date { color: var(--slate); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-pr { color: var(--purple-soft); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf-pr:hover { text-decoration: underline; }
+.cdf-grow { cursor: pointer; }
+.cdf-grow:hover > td, .cdf-grow:focus-visible > td { background: var(--hover); }
+.cdf-grow:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; }
+.cdf-caret { display: inline-block; width: 10px; margin-right: 6px; color: var(--purple-soft); font-size: 11px; }
+.cdf-pctcell { min-width: 104px; white-space: nowrap; }
+.cdf-pctcell .cdf-lbl { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cdf-minibar { height: 6px; margin-top: 4px; overflow: hidden; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 3px; }
+.cdf-minibar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--green-2)); }
+
+/* Status pills: colour always with an icon and a word */
+.cdf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.cdf-pill-paid { color: var(--green); background: rgba(67, 209, 122, 0.14); border-color: rgba(67, 209, 122, 0.4); }
+.cdf-pill-approved { color: var(--blue); background: rgba(90, 169, 230, 0.14); border-color: rgba(90, 169, 230, 0.4); }
+.cdf-pill-vote { color: var(--amber); background: rgba(224, 169, 74, 0.14); border-color: rgba(224, 169, 74, 0.4); }
+.cdf-pill-failed { color: var(--red); background: rgba(224, 106, 106, 0.14); border-color: rgba(224, 106, 106, 0.4); }
+.cdf-pill-open, .cdf-pill-closed { color: var(--slate); background: rgba(143, 134, 168, 0.14); border-color: rgba(143, 134, 168, 0.4); }
+
+/* Ledger detail */
+.cdf-detailrow > td { padding: 0; background: var(--panel2); border-bottom: 1px solid var(--border-soft); }
+.cdf-detailwrap { padding: 14px 18px; }
+.cdf-dtitle { margin: 4px 0 10px; color: var(--slate); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.cdf-dmeta { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
+.cdf-dmeta b { color: var(--purple-soft); }
+.cdf-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.cdf-linkbtn { padding: 7px 12px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--purple-soft); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf-linkbtn.cdf-primary { background: var(--purple); border-color: var(--purple); color: #ffffff; }
+.cdf-mslinks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.cdf-mslink { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf a.cdf-mslink { color: var(--muted); }
+.cdf-mslink:hover { background: rgba(124, 77, 255, 0.12); border-color: var(--purple); }
+.cdf a.cdf-mslink:hover { color: var(--text); }
+.cdf-mslink .cdf-pill { padding: 2px 6px; font-size: 9.5px; }
+.cdf-txrow { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
+.cdf-txrow:last-child { border-bottom: none; }
+.cdf-txrow .cdf-date { color: var(--muted); }
+.cdf-txlabel { overflow: hidden; color: var(--purple-soft); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.cdf-amt { color: var(--green); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-txsrc { padding: 3px 9px; border: 1px solid var(--border-soft); border-radius: 6px; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf a.cdf-txsrc { color: var(--purple-soft); }
+.cdf-lh { color: var(--green); font-weight: 700; text-transform: none; letter-spacing: 0; }
+.cdf-notx { color: var(--slate); font-size: 12.5px; }
+
+/* Controls */
+.cdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.cdf-input, .cdf-select { padding: 11px 14px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 12px; color: var(--text); font-family: inherit; font-size: 14px; }
+.cdf-input { flex: 1 1 240px; min-width: 0; }
+.cdf-input::placeholder { color: #9b8bb7; }
+.cdf-select { -webkit-appearance: none; appearance: none; padding-right: 36px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23cdb8ef' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 13px center; }
+.cdf-input:focus-visible, .cdf-select:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
+.cdf-count { color: var(--slate); font-size: 13px; }
+.cdf-btn { margin-top: 12px; padding: 7px 12px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--purple-soft); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cdf-btn:hover { background: rgba(124, 77, 255, 0.12); border-color: var(--purple); }
+.cdf-btn[hidden] { display: none; }
+
+/* When the figures were read */
+.cdf-asof { margin: 10px 0 0; color: var(--slate); font-size: 12.5px; }
+.cdf-asof b { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cdf b.cdf-stale { color: var(--amber); }
+
+/* Votes (the site's Votes tab) */
+.cdf-vstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 18px; }
+.cdf-vstat { min-width: 0; padding: 14px 16px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 12px; }
+.cdf-vstat .cdf-n { font-size: 26px; letter-spacing: -0.5px; }
+.cdf-n.cdf-r { color: var(--red); }
+.cdf-scroll.cdf-tall { max-height: 640px; }
+.cdf-ltable.cdf-vtable { min-width: 960px; }
+.cdf-vote { min-width: 300px; }
+.cdf-kind { display: inline-block; margin-right: 8px; padding: 2px 6px; vertical-align: 1px; background: rgba(124, 77, 255, 0.12); border: 1px solid var(--border-soft); border-radius: 5px; color: var(--purple-soft); font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.cdf-vtitle { font-weight: 600; }
+.cdf-tallycell { min-width: 140px; white-space: nowrap; }
+.cdf-tallycell .cdf-lbl { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cdf-tally { position: relative; margin-top: 4px; }
+.cdf-tally .cdf-minibar { margin-top: 0; }
+.cdf-tally .cdf-minibar > span { background: linear-gradient(90deg, var(--purple), var(--blue)); }
+.cdf-thresh { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); opacity: 0.7; }
+.cdf-vopen { color: var(--amber); font-size: 12px; font-weight: 600; }
+.cdf-num.x { color: var(--red); }
+
+/* Footer */
+.cdf-footer { margin-top: 30px; color: var(--slate); font-size: 12px; line-height: 1.7; text-align: center; }
+.cdf-footer details { max-width: 820px; margin: 10px auto 0; text-align: left; }
+.cdf-footer summary { color: var(--muted); text-align: center; cursor: pointer; }
+.cdf-footer dt { margin-top: 10px; color: var(--muted); font-weight: 700; }
+.cdf-footer dd { margin: 2px 0 0; }
+
+@container (max-width: 1000px) {
+  .cdf-headline { grid-template-columns: 1fr; }
+}
+/* Where the votes table would not fit (it needs about 1,020px of its card), each vote is a card, as on the site,
+   rather than a wide table to scroll sideways. */
+@container (max-width: 1120px) {
+  .cdf-ltable.cdf-vtable { min-width: 0; }
+  .cdf-vtable thead { display: none; }
+  .cdf-vtable, .cdf-vtable tbody { display: block; }
+  .cdf-vtable tbody tr { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px 12px; padding: 14px 2px; border-bottom: 1px solid var(--border-soft); }
+  .cdf-vtable tbody td { display: block; min-width: 0; padding: 0; border-bottom: 0; white-space: normal; }
+  .cdf-vtable td.cdf-vote, .cdf-vtable td.cdf-notx, .cdf-vtable td.cdf-date { grid-column: 1 / -1; }
+  .cdf-vtable td.cdf-vote { overflow-wrap: anywhere; }
+  .cdf-vtable td.cdf-vres { grid-column: span 3; align-self: center; }
+  .cdf-vtable td.cdf-tallycell { grid-column: span 3; }
+  .cdf-vtable td.cdf-num { text-align: left; }
+  .cdf-vtable td.cdf-nil { display: none; }
+  .cdf-vtable td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--slate); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+  .cdf-vtable td.cdf-date[data-label]::before { display: inline; margin-right: 8px; }
+}
+@container (max-width: 640px) {
+  .cdf-brand { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .cdf-brand-divider { display: none; }
+  .cdf-logo { height: 36px; }
+  .cdf-header h1 { font-size: 28px; }
+  .cdf-n { font-size: 26px; }
+  .cdf-progress-of { display: none; }
+  .cdf-panel { padding: 18px; }
+  .cdf-txrow { grid-template-columns: 1fr auto; }
+  .cdf-txrow .cdf-txlabel { grid-column: 1 / -1; }
+  /* On a phone a vote card puts its four counts on a row of their own, and its list leaves part of the page in view. */
+  .cdf-vtable tbody tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cdf-vtable td.cdf-vres, .cdf-vtable td.cdf-tallycell { grid-column: span 2; }
+  .cdf-scroll.cdf-tall { max-height: 440px; max-height: min(440px, 60svh); }
+  .cdf-vstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 940px) {
+  .cdf-table-wrap:not(.cdf-scroll) { overflow: visible; }
+}
+@media (max-width: 640px) {
+  .cdf { padding: 20px 14px 28px; }
+}
+@media print {
+  .cdf {
+    --panel: #ffffff; --panel2: #f6f3fd; --raised: #ffffff; --text: #10091f; --muted: #4b4366; --slate: #5f5679;
+    --purple-soft: #5b2fd6; --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #b23b3b;
+    --border: #b9a7e8; --border-soft: #d9cff0; --border-faint: #ebe5f8; --grid: #ece6f8; --axis: #c9bce9; --hover: transparent;
+    /* Chart fills on white paper: the same hues, darkened until they read on white (validated). */
+    --c-paid: #09a757; --c-approved: #4393cf; --c-vote: #996a02; --c-failed: #9a2930;
+    background: #ffffff;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
+  .cdf-seg-vote, .cdf-seg-failed { color: #ffffff; }
+  .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; overflow: visible; }
+  .cdf-table-wrap { overflow: visible; }
+  .cdf-ltable thead th { position: static; }
+  .cdf-btn, #ledger-sort { display: none; }
+  /* A vote filter prints only when it narrows the list. */
+  .cdf-select:has(option[value="all"]:checked) { display: none; }
+  .cdf-input:placeholder-shown { display: none; }
+  .cdf-footer details::details-content { content-visibility: visible; display: block; }
+}
+</style>
+
+<div class="cdf">
+<div class="cdf-page">
+
+  <header class="cdf-header" id="top">
+    <div class="cdf-brand">
+    <img class="cdf-logo" src="/_blob/28046e656308f3007f42aae8b02e7e93" alt="Canton Foundation" width="158" height="44">
+    <div class="cdf-brand-divider" aria-hidden="true"></div>
+    <div class="cdf-brand-text">
+    <h1>Development Fund</h1>
+    <p class="cdf-subtitle"><b class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="paid" data-row="0">—</b> CC of the <b class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="committed" data-row="0">—</b> CC committed to <b class="dash-skeleton" data-draw="val" data-fmt="num" data-source="totals" data-field="grants" data-row="0">—</b> grants has been paid out on-chain (<b class="dash-skeleton" data-draw="val" data-fmt="pct" data-source="totals" data-field="paid_share" data-row="0">—</b>). <b class="dash-skeleton" data-draw="val" data-fmt="num" data-source="waiting" data-field="milestones" data-row="0">—</b> delivered milestones, worth <b class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="waiting_cc" data-row="0">—</b> CC, are waiting on a vote or a payment.</p>
+    <div class="cdf-source-pill">From GitHub &amp; on-chain payments · <a href="https://github.com/canton-foundation/canton-dev-fund" target="_blank" rel="noopener">canton-dev-fund repository</a></div>
+    <p class="cdf-asof">Figures as of <b class="dash-skeleton" data-draw="asof" data-source="build" data-field="data_built_at">—</b></p>
+    </div>
+    </div>
+  </header>
+
+  <section class="cdf-headline" id="headline" aria-label="Committed and paid">
+    <div class="cdf-bigbar">
+      <div class="cdf-lab">Committed vs. paid (all grants)</div>
+      <div class="cdf-progress dash-skeleton" id="progress" data-draw="progress" data-source="totals"></div>
+      <div class="cdf-bigbar-foot">
+        <span>Paid <b data-draw="val" data-fmt="full" data-source="totals" data-field="paid" data-row="0">—</b> CC</span>
+        <span>Committed <b data-draw="val" data-fmt="full" data-source="totals" data-field="committed" data-row="0">—</b> CC</span>
+      </div>
+    </div>
+    <div class="cdf-hstat">
+      <div class="cdf-box" id="box-paid"><div class="cdf-n cdf-g"><span class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="paid" data-row="0">—</span></div><div class="cdf-l">CC paid to date</div></div>
+      <div class="cdf-box" id="box-remaining"><div class="cdf-n cdf-a"><span class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="remaining" data-row="0">—</span></div><div class="cdf-l">CC still to pay (committed minus paid)</div></div>
+    </div>
+  </section>
+
+  <section class="cdf-metrics" id="summary" aria-label="Summary">
+    <div class="cdf-metric" id="m-committed"><div class="cdf-n"><span class="dash-skeleton" data-draw="val" data-fmt="cc" data-source="totals" data-field="committed" data-row="0">—</span></div><div class="cdf-l">CC committed</div></div>
+    <div class="cdf-metric" id="m-grants"><div class="cdf-n cdf-p"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="totals" data-field="grants" data-row="0">—</span></div><div class="cdf-l">Grants, to <b data-draw="val" data-fmt="num" data-source="totals" data-field="teams" data-row="0">—</b> teams</div></div>
+    <div class="cdf-metric" id="m-waiting"><div class="cdf-n cdf-a"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="waiting" data-field="milestones" data-row="0">—</span></div><div class="cdf-l">Milestones waiting: <b data-draw="val" data-fmt="num" data-source="waiting" data-field="accepted" data-row="0">—</b> approved, <b data-draw="val" data-fmt="num" data-source="waiting" data-field="voting" data-row="0">—</b> in a vote</div></div>
+    <div class="cdf-metric" id="m-funded"><div class="cdf-n cdf-p"><span class="dash-skeleton" data-draw="val" data-fmt="pct" data-source="approval_rate">—</span></div><div class="cdf-l">Proposals funded: <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=approved" data-field="value">—</b> of <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=submitted" data-field="value">—</b></div></div>
+    <div class="cdf-metric" id="m-days"><div class="cdf-n"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=median_days_all" data-field="value">—</span></div><div class="cdf-l">Median days to approval</div></div>
+    <div class="cdf-metric" id="m-payments"><div class="cdf-n"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="payment_count">—</span></div><div class="cdf-l">On-chain payments</div></div>
+  </section>
+
+  <section class="cdf-panel" id="budget">
+    <h2>Where the committed money is</h2>
+    <p class="cdf-note">Every grant's committed CC, split by how far its milestones have got.</p>
+    <div class="cdf-share dash-skeleton" id="budget-bar" data-draw="budget-bar" data-source="budget"></div>
+    <div class="cdf-sharelegend" data-source="budget">
+      <span><i class="cdf-sw cdf-sw-paid"></i>Paid <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=paid" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=paid" data-field="amount">—</span></span>
+      <span><i class="cdf-sw cdf-sw-approved"></i>Approved, awaiting payment <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=accepted_unpaid" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=accepted_unpaid" data-field="amount">—</span></span>
+      <span><i class="cdf-sw cdf-sw-vote"></i>In a vote <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=in_vote" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=in_vote" data-field="amount">—</span></span>
+      <span><i class="cdf-sw cdf-sw-failed"></i>Vote failed, to redeliver <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=vote_failed" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=vote_failed" data-field="amount">—</span></span>
+      <span><i class="cdf-sw cdf-sw-track"></i>Not yet delivered <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=not_delivered" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=not_delivered" data-field="amount">—</span></span>
+    </div>
+  </section>
+
+  <div class="cdf-row">
+    <section class="cdf-panel" id="over-time">
+      <h2>Committed and paid over time</h2>
+      <p class="cdf-note">Running totals, week by week since the first grant.</p>
+      <div class="cdf-legend" data-source="weekly">
+        <span><i class="cdf-sw cdf-sw-line"></i>Committed</span>
+        <span><i class="cdf-sw cdf-sw-line cdf-sw-paid"></i>Paid</span>
+      </div>
+      <div class="cdf-chart dash-skeleton" id="over-time-chart" data-draw="over-time" data-source="weekly"></div>
+    </section>
+    <section class="cdf-panel" id="monthly">
+      <h2>Paid by month</h2>
+      <p class="cdf-note">On-chain payouts in each calendar month, test transfers included.</p>
+      <div class="cdf-chart dash-skeleton" id="monthly-chart" data-draw="monthly" data-source="monthly_paid"></div>
+    </section>
+  </div>
+
+  <div class="cdf-row">
+    <section class="cdf-panel" id="milestones">
+      <h2>Milestones by status</h2>
+      <p class="cdf-note">Every milestone that has a GitHub issue, by where it stands now. Grants with no milestone issues yet aren't counted.</p>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="ms-chart" data-draw="ms-status" data-source="ms_status"></div>
+      <p class="cdf-foot-note">Lateness isn't shown: milestone due dates are free text in the proposals, so they can't be tracked yet.</p>
+    </section>
+    <section class="cdf-panel" id="proposals">
+      <h2>What happens to proposals</h2>
+      <p class="cdf-note">All <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=submitted" data-field="value">—</b> proposals from <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=people" data-field="value">—</b> people, by outcome so far.</p>
+      <div class="cdf-share cdf-share-sm dash-skeleton" id="proposals-bar" data-draw="proposals-bar" data-source="proposals"></div>
+      <div class="cdf-sharelegend" data-source="proposals">
+        <span><i class="cdf-sw cdf-sw-committed"></i>Approved <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=approved" data-field="value">—</b></span>
+        <span><i class="cdf-sw cdf-sw-approved"></i>Still open <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=open" data-field="value">—</b></span>
+        <span><i class="cdf-sw cdf-sw-track"></i>Closed without funding <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=closed_unfunded" data-field="value">—</b></span>
+      </div>
+      <p class="cdf-foot-note"><b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=open_over_90_days" data-field="value">—</b> open proposals have waited more than 90 days.</p>
+      <h3 id="approval-speed">Median days to approval, by quarter approved</h3>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="speed-chart" data-draw="speed" data-source="approval_speed"></div>
+    </section>
+  </div>
+
+  <div class="cdf-row">
+    <section class="cdf-panel" id="teams">
+      <h2>Teams by committed CC</h2>
+      <p class="cdf-note">The 10 teams with the most committed, and how much of it is paid. Click a team to see the grants it leads in the ledger.</p>
+      <div class="cdf-legend" data-source="teams">
+        <span><i class="cdf-sw cdf-sw-committed"></i>Committed</span>
+        <span><i class="cdf-sw cdf-sw-paid"></i>Paid</span>
+      </div>
+      <div class="cdf-chart dash-skeleton" id="teams-chart" data-draw="teams" data-source="teams"></div>
+      <p class="cdf-foot-note">The top 3 teams hold <b data-draw="val" data-fmt="pct" data-source="top3_share">—</b> of all committed CC. <b data-draw="val" data-fmt="num" data-source="totals" data-field="repeat_teams" data-row="0">—</b> of <b data-draw="val" data-fmt="num" data-source="totals" data-field="teams" data-row="0">—</b> teams have more than one grant.</p>
+    </section>
+    <section class="cdf-panel" id="teams-growth">
+      <h2>Teams funded over time</h2>
+      <p class="cdf-note">Teams with at least one approved grant at each month end, and on the latest day in the data.</p>
+      <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth" data-source="teams_over_time"></div>
+    </section>
+  </div>
+
+  <div class="cdf-row">
+    <section class="cdf-panel" id="waiting-list">
+      <h2>Waiting on the fund</h2>
+      <p class="cdf-note">Delivered milestones that are approved but unpaid, or in a vote now.</p>
+      <div class="cdf-table-wrap cdf-scroll">
+        <table class="cdf-ltable" data-source="milestones" data-row-key="id">
+          <thead><tr><th data-field="grant">Grant</th><th data-field="milestone">Milestone</th><th data-field="status">Status</th><th class="r" data-field="amount">CC</th></tr></thead>
+          <tbody data-draw="waiting-table"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="cdf-panel" id="payments">
+      <h2>Latest payments</h2>
+      <p class="cdf-note">On-chain payments from the fund, newest first. A test transfer is the small first payment, usually 10 CC, that checks the grantee’s wallet; it counts toward the milestone.</p>
+      <div class="cdf-table-wrap cdf-scroll">
+        <table class="cdf-ltable" data-source="payments" data-row-key="id">
+          <thead><tr><th data-field="date">Date</th><th data-field="grant">Grant</th><th>Milestone</th><th class="r" data-field="amount">CC</th></tr></thead>
+          <tbody data-draw="payments-table"></tbody>
+        </table>
+      </div>
+      <button type="button" class="cdf-btn" id="pay-more">Show all payments</button>
+      <button type="button" class="cdf-btn" id="pay-less" hidden>Show the latest 12</button>
+    </section>
+  </div>
+
+  <section class="cdf-panel" id="rfps">
+    <h2>RFP coverage</h2>
+    <p class="cdf-note">Each request for proposals, with the proposals open against it and the grants it has produced. Each name opens the Foundation’s Proposal Lifecycle Board, filtered to that RFP’s label.</p>
+    <div class="cdf-table-wrap">
+      <table class="cdf-ltable cdf-wide" data-source="rfps" data-row-key="n">
+        <thead><tr><th class="r" data-field="n">#</th><th data-field="name">RFP</th><th data-field="area">Area</th><th class="r" data-field="open_proposals">Open proposals</th><th class="r" data-field="approved_grants">Grants</th><th>Status</th></tr></thead>
+        <tbody data-draw="rfp-table"></tbody>
+      </table>
+    </div>
+    <p class="cdf-foot-note">Grants approved before proposals were labelled with an RFP aren't counted against one.</p>
+  </section>
+
+  <section class="cdf-panel" id="ledger">
+    <h2>Per-grant ledger</h2>
+    <p class="cdf-note">Every grant with its committed amount, what's been paid, what remains, its milestones and the full payment history. Click a row to expand.</p>
+    <div class="cdf-controls">
+      <input type="search" class="cdf-input" id="ledger-search" placeholder="Search organization or proposal..." aria-label="Search organization or proposal">
+      <select class="cdf-select" id="ledger-sort" aria-label="Sort the ledger">
+        <option value="committed">Sort: largest committed</option>
+        <option value="paid">Sort: most paid</option>
+        <option value="paid_share">Sort: highest % paid</option>
+        <option value="remaining">Sort: most remaining</option>
+        <option value="milestones_waiting">Sort: most milestones waiting</option>
+        <option value="approved">Sort: most recent approval</option>
+        <option value="team">Sort: organization A–Z</option>
+      </select>
+      <span class="cdf-count" data-draw="grants-count" aria-live="polite"></span>
+    </div>
+    <div class="cdf-table-wrap">
+      <table class="cdf-ltable cdf-wide" data-source="grants" data-row-key="pr">
+        <thead><tr>
+          <th data-field="team">Organization / proposal</th>
+          <th data-field="pr">PR</th>
+          <th data-field="approved">Approved</th>
+          <th class="r" data-field="committed">Committed</th>
+          <th class="r" data-field="paid">Paid</th>
+          <th class="r" data-field="remaining">Remaining</th>
+          <th data-field="paid_share">% paid</th>
+          <th class="r" data-field="milestones_waiting">Waiting</th>
+        </tr></thead>
+        <tbody data-draw="ledger"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="cdf-panel" id="votes">
+    <h2>Votes</h2>
+    <p class="cdf-note">Every proposal and milestone put to a GitVote vote, with its latest result (<b data-draw="val" data-fmt="num" data-source="votes_summary" data-field="rounds" data-row="0">—</b> votes held in all, counting re-votes). In-progress votes show first.</p>
+    <div class="cdf-vstats" data-source="votes_summary">
+      <div class="cdf-vstat"><div class="cdf-n"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="total" data-row="0">—</span></div><div class="cdf-l">Proposals &amp; milestones</div></div>
+      <div class="cdf-vstat"><div class="cdf-n cdf-a"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="in_progress" data-row="0">—</span></div><div class="cdf-l">In progress</div></div>
+      <div class="cdf-vstat"><div class="cdf-n cdf-g"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="passed" data-row="0">—</span></div><div class="cdf-l">Passed</div></div>
+      <div class="cdf-vstat"><div class="cdf-n cdf-r"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="failed" data-row="0">—</span></div><div class="cdf-l">Did not pass</div></div>
+    </div>
+    <div class="cdf-controls">
+      <input type="search" class="cdf-input" id="votes-search" placeholder="Search proposal or milestone..." aria-label="Search proposal or milestone">
+      <select class="cdf-select" id="votes-status" aria-label="Show votes by result">
+        <option value="all">All results</option>
+        <option value="in_progress">In progress</option>
+        <option value="passed">Passed</option>
+        <option value="failed">Did not pass</option>
+      </select>
+      <select class="cdf-select" id="votes-kind" aria-label="Show votes by type">
+        <option value="all">All types</option>
+        <option value="proposal">Proposal votes</option>
+        <option value="milestone">Milestone votes</option>
+        <option value="issue">Other votes</option>
+      </select>
+      <span class="cdf-count" data-draw="votes-count" aria-live="polite"></span>
+    </div>
+    <div class="cdf-table-wrap cdf-scroll cdf-tall">
+      <table class="cdf-ltable cdf-wide cdf-vtable" data-source="votes" data-row-key="id">
+        <thead><tr>
+          <th data-field="title">Vote</th>
+          <th data-field="status">Result</th>
+          <th>In favour</th>
+          <th class="r" data-field="votes_for">For</th>
+          <th class="r" data-field="votes_against">Against</th>
+          <th class="r" data-field="votes_abstain">Abstain</th>
+          <th class="r" data-field="not_voted">Not voted</th>
+          <th data-field="date">Date</th>
+        </tr></thead>
+        <tbody data-draw="votes-table"></tbody>
+      </table>
+    </div>
+    <p class="cdf-foot-note">Some proposals and milestones shown here as not passed were approved and paid all the same; the figures above follow what was approved and paid. Votes as of <b data-draw="asof" data-source="build" data-field="votes_built_at">—</b>.</p>
+  </section>
+
+  <footer class="cdf-footer" id="definitions">
+    Committed amounts come from the approved proposals in the canton-dev-fund repository; payments are the on-chain payouts Lighthouse records for the Dev Fund; votes are GitVote’s tallies on the repository.
+    <details>
+      <summary>How these numbers are worked out</summary>
+      <dl>
+        <dt>Committed</dt>
+        <dd>The Total Funding Request in each approved proposal. Where the request names a base amount with more on top, only the base counts; other “up to” amounts count in full. Monthly grants count the monthly rate times their initial term or, with no term, times every month since they started, the current month included.</dd>
+        <dt>Paid</dt>
+        <dd>Payments recorded by Lighthouse for the Dev Fund, each matched to its milestone by the payout comment that links it on GitHub, else by its transaction, else by the issue or proposal its reason names. A test transfer, the small first payment that checks the grantee’s wallet, counts when it is tied to a grant. A payment not yet tied to a grant counts in the total paid, but not in any grant’s paid or in what is still to pay.</dd>
+        <dt>Where the committed money is</dt>
+        <dd>For each grant, its paid CC, then milestones approved by vote but not yet paid, then milestones in a vote, then milestones whose vote failed, each capped at what is left of the grant. Whatever remains is not yet delivered.</dd>
+        <dt>Milestones waiting</dt>
+        <dd>Milestones approved by vote but not yet paid, plus milestones in a vote now.</dd>
+        <dt>Votes</dt>
+        <dd>One row per proposal or milestone put to a GitVote vote, showing its latest vote. In favour is the share of all eligible voters who voted for it, so a vote can fail with no votes against when too few vote. A vote passes when that share meets its threshold before the voting window closes. GitVote posts no tally while a vote is open, so an open vote shows when it closes instead. Each date links to GitVote’s latest comment on that vote.</dd>
+        <dt>Figures as of</dt>
+        <dd>When the data was last read from GitHub and Lighthouse. It is read again every hour, and the dashboard takes the new figures soon after. A time more than 3 hours old is shown in amber with its age.</dd>
+        <dt>Not shown yet</dt>
+        <dd>The fund's accrued and available balance (no source for it yet), and overdue milestones (due dates aren't recorded in a form that can be read).</dd>
+      </dl>
+    </details>
+  </footer>
+
+</div>
+</div>
+
+<script src="app.js"></script>

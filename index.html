@@ -1,170 +1,65 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Canton Development Fund — Financials</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-
-  <!-- Stylesheet lives in its own file (shared design language with the SV calendar). -->
-  <link rel="stylesheet" href="./styles.css" />
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Canton Development Fund Dashboard</title>
+<meta name="description" content="Grants, milestones, payments and votes of the Canton Development Fund, rebuilt every hour from GitHub, Lighthouse and GitVote.">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; background: #03030a; }
+  #dash-root { padding-bottom: 56px; }
+  /* Loading placeholders: the page marks parts that are still loading with this class. */
+  .dash-skeleton { color: transparent !important; position: relative; }
+  .dash-skeleton:empty { background: rgba(201, 156, 255, 0.09); border-radius: 8px; }
+  .dash-skeleton:not(:empty)::after {
+    content: ""; position: absolute; left: 0; top: 50%; width: min(3.5em, 100%); height: 0.75em;
+    transform: translateY(-50%); border-radius: 4px; background: rgba(201, 156, 255, 0.16);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dash-skeleton:empty, .dash-skeleton:not(:empty)::after { animation: dash-pulse 1.6s ease-in-out infinite; }
+  }
+  @keyframes dash-pulse { 50% { opacity: 0.5; } }
+  .dash-note {
+    max-width: 1240px; margin: 0 auto; padding: 40px 20px; color: #cdb8ef;
+    font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .dash-note h1 { margin: 0 0 8px; font-size: 24px; color: #f7f4ff; }
+  .dash-note a { color: #c99cff; }
+  .dash-skip a {
+    position: absolute; left: -10000px; top: 12px; z-index: 10; padding: 8px 12px;
+    border: 1px solid #7c4dff; border-radius: 8px; background: #10091f; color: #f7f4ff;
+    font: 600 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .dash-skip a:focus { left: 12px; }
+  .dash-sr {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  @media print {
+    :root { color-scheme: light; }
+    html, body { background: #fff; }
+    #dash-root { padding-bottom: 0; }
+    .dash-note { color: #10091f; }
+    .dash-note a { color: #5b2fd6; }
+    .dash-skip { display: none; }
+  }
+</style>
+<noscript><style>#dash-root > .dash-note { display: none; }</style></noscript>
+<script src="site/d3.v7.9.2.min.js" defer></script>
+<script src="site/runtime.js" defer></script>
 </head>
-
 <body>
-  <div class="page">
-
-    <header>
-      <div class="brand">
-        <img class="logo" src="./Canton-Foundation-Logo-Light.svg" alt="Canton Foundation" />
-        <div class="brand-divider"></div>
-        <div>
-          <h1>Development Fund</h1>
-          <div class="subtitle">
-            A public account of the fund — what's committed, what's been paid out on-chain, and every vote behind those decisions.
-          </div>
-          <div class="source-pill">
-            Live from GitHub &amp; on-chain ·
-            <a href="https://github.com/canton-foundation/canton-dev-fund" target="_blank" rel="noopener">canton-dev-fund repository</a>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <!-- Tab bar: Financials / Votes -->
-    <div class="tabs" id="tabs">
-      <button class="tab on" data-tab="financials">Financials</button>
-      <button class="tab" data-tab="votes">Votes</button>
-    </div>
-
-    <!-- ============ FINANCIALS TAB ============ -->
-    <section class="tabpanel on" id="tab-financials">
-
-    <!-- Headline: big committed-vs-disbursed bar + two stat boxes -->
-    <div class="headline">
-      <div class="bigbar">
-        <div class="lab">Committed vs. disbursed (all grants)</div>
-        <div class="progress">
-          <div class="fill" id="prog-fill"></div>
-          <div class="pct" id="prog-pct"></div>
-        </div>
-        <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:13px;color:var(--muted)">
-          <span id="disb-lab"></span><span id="comm-lab"></span>
-        </div>
-      </div>
-      <div class="hstat">
-        <div class="box"><div class="n g" id="h-disb"></div><div class="l">CC disbursed to date</div></div>
-        <div class="box"><div class="n a" id="h-rem"></div><div class="l">CC remaining / scheduled</div></div>
-      </div>
-    </div>
-
-    <!-- Four top-line metrics -->
-    <div class="grid4">
-      <div class="metric"><div class="n" id="m-comm"></div><div class="l">CC committed</div></div>
-      <div class="metric"><div class="n g" id="m-pct"></div><div class="l">Overall paid out</div></div>
-      <div class="metric"><div class="n p" id="m-grants"></div><div class="l">Grants tracked</div></div>
-      <div class="metric"><div class="n" id="m-tx"></div><div class="l">On-chain payments</div></div>
-    </div>
-
-    <!-- Concentration: committed funding share by organization -->
-    <div class="panel">
-      <h2>Where the money actually went</h2>
-      <p class="note">Share of total committed funding by organization — the fund's clearest transparency signal.</p>
-      <div class="conc" id="conc"></div>
-    </div>
-
-    <!-- Monthly disbursements -->
-    <div class="panel">
-      <h2>Disbursements by month</h2>
-      <p class="note">Actual on-chain payouts in CC, by month, test transfers included.</p>
-      <div class="barchart" id="months"></div>
-    </div>
-
-    <!-- Per-grant ledger (compact table, click a row to expand) -->
-    <div class="panel">
-      <h2>Per-grant ledger</h2>
-      <p class="note">Every grant with its approved amount, what's been paid, what remains, and the full payment history. A test transfer is the small amount, usually 10 CC, sent first to check the grantee's wallet; it counts toward the milestone. Click a row to expand.</p>
-      <div class="controls">
-        <input id="search" placeholder="Search organization or proposal..." />
-        <select id="sort">
-          <option value="committed">Sort: largest committed</option>
-          <option value="disbursed">Sort: most disbursed</option>
-          <option value="pct">Sort: highest % paid</option>
-          <option value="remaining">Sort: most remaining</option>
-          <option value="approved">Sort: most recent approval</option>
-          <option value="org">Sort: organization A–Z</option>
-        </select>
-      </div>
-      <!-- app.js injects the table here (and a loading/error state before that). -->
-      <div id="ledger"><div class="state">Loading grant data…</div></div>
-    </div>
-
-    </section>
-    <!-- ============ END FINANCIALS TAB ============ -->
-
-    <!-- ============ VOTES TAB ============ -->
-    <section class="tabpanel" id="tab-votes">
-
-      <!-- Four vote metrics -->
-      <div class="grid4">
-        <div class="metric"><div class="n" id="v-total"></div><div class="l">Proposals &amp; milestones</div></div>
-        <div class="metric"><div class="n a" id="v-progress"></div><div class="l">In progress</div></div>
-        <div class="metric"><div class="n g" id="v-passed"></div><div class="l">Passed</div></div>
-        <div class="metric"><div class="n r" id="v-failed"></div><div class="l">Did not pass</div></div>
-      </div>
-
-      <div class="panel">
-        <h2>All votes</h2>
-        <p class="note">Every proposal and milestone put to a GitVote vote, with its latest result<span id="v-rounds"></span>. Filter by status or type; in-progress votes show first.</p>
-        <p class="note">Some proposals and milestones shown here as not passed were approved and paid all the same. The Financials tab follows what was approved and paid.</p>
-        <div class="controls votes-controls">
-          <input id="v-search" placeholder="Search proposal or milestone..." />
-          <div class="vfilter">
-            <button class="vf on" data-vf="all">All</button>
-            <button class="vf vf-progress" data-vf="in_progress">In progress</button>
-            <button class="vf vf-passed" data-vf="passed">Passed</button>
-            <button class="vf vf-failed" data-vf="failed">Did not pass</button>
-          </div>
-          <span class="spacer"></span>
-          <span id="v-count" class="note" style="margin:0"></span>
-          <select id="v-kind">
-            <option value="all">All types</option>
-            <option value="proposal">Proposal votes</option>
-            <option value="milestone">Milestone votes</option>
-          </select>
-        </div>
-        <div class="votelist" id="votes"><div class="state">Loading votes…</div></div>
-      </div>
-
-    </section>
-    <!-- ============ END VOTES TAB ============ -->
-
-    <footer class="pg">
-      Figures read live from the canton-dev-fund repository and Lighthouse on-chain data.<br />
-      Votes reflect GitVote tallies; a vote passes when the in-favour share meets its threshold before the window closes.
-    </footer>
-
+<nav class="dash-skip" aria-label="Skip links"><a href="#ledger">Skip to the per-grant ledger</a><a href="#votes">Skip to the votes</a></nav>
+<div id="dash-status" class="dash-sr" role="status" aria-live="polite"></div>
+<div id="dash-root"><p class="dash-note">Loading the dashboard…</p></div>
+<noscript>
+  <div class="dash-note">
+    <h1>Canton Development Fund</h1>
+    <p>This dashboard needs JavaScript. Its figures come from the <a href="https://github.com/canton-foundation/canton-dev-fund">canton-dev-fund repository</a>, Lighthouse and GitVote, and each hourly build is published as JSON files listed in <a href="dash/manifest.json">dash/manifest.json</a>.</p>
   </div>
-
-  <!-- Page logic. app.js renders financials; votes.js renders the votes tab. -->
-  <script src="./app.js"></script>
-  <script src="./votes.js"></script>
-  <script>
-    // Tab switching. Votes data is loaded lazily the first time its tab opens.
-    (function () {
-      let votesLoaded = false;
-      document.querySelectorAll("#tabs .tab").forEach(function (t) {
-        t.onclick = function () {
-          document.querySelectorAll("#tabs .tab").forEach(function (x) { x.classList.remove("on"); });
-          document.querySelectorAll(".tabpanel").forEach(function (p) { p.classList.remove("on"); });
-          t.classList.add("on");
-          var panel = document.getElementById("tab-" + t.dataset.tab);
-          if (panel) panel.classList.add("on");
-          if (t.dataset.tab === "votes" && !votesLoaded) {
-            votesLoaded = true;
-            if (window.loadVotes) window.loadVotes();
-          }
-        };
-      });
-    })();
-  </script>
+</noscript>
 </body>
 </html>

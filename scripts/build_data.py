@@ -1474,7 +1474,7 @@ def build(payments_cache=None):
         },
         "unmatched_payments": [coupon_out(p, ("pr_ref", "issue", "ms", "amt", "date", "reason", "contract_id",
                                               "lighthouse_url")) for p in unmatched],
-        # Fields kept for the current index.html / app.js
+        # Fields the old site read; kept for anyone else who reads data.json
         "headline_committed": total_comm,
         "headline_disbursed": total_paid,
         "headline_remaining": total_comm - matched_paid,
