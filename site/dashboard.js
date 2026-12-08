@@ -1035,10 +1035,28 @@ function filteredVotes(rows) {
     .sort((a, b) => rank(a) - rank(b) || (Number(b.number) || 0) - (Number(a.number) || 0));
 }
 
+// Who cast a vote's counted votes, then who voted without a binding vote, as GitVote lists them.
+const logins = (s) => String(s || '').split(', ').filter(Boolean).map((u) => '@' + u);
+const voterList = (binding, other) => [...logins(binding), ...logins(other).map((u) => u + ' (non-binding)')];
+
+// The votes table's tooltip sits on its panel, outside the scrolling table, so nothing clips it.
+const voteTips = new WeakMap();
+function voteTip(box) {
+  if (!voteTips.has(box)) {
+    const tip = makeTip(box);
+    voteTips.set(box, tip);
+    box.querySelectorAll('.cdf-table-wrap').forEach((w) => w.addEventListener('scroll', () => tip.hide(), { passive: true }));
+  }
+  return voteTips.get(box);
+}
+
 dash.draw('votes-table', (tbody) => {
   const d = dash.data('votes');
   if (!tableReady(tbody, d, 8)) return;
   const rows = filteredVotes(d.data);
+  const box = tbody.closest('.cdf-panel');
+  const tip = box ? voteTip(box) : null;
+  if (tip) tip.hide();
   // On a phone each vote is a card, and its counts are labelled with the column headings above them.
   const table = tbody.closest('table');
   const heads = table ? [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim()) : [];
@@ -1091,10 +1109,17 @@ dash.draw('votes-table', (tbody) => {
       favor.append(el('div', 'cdf-nm', sub));
     }
 
-    // Counts not given yet are left off a phone's card.
-    const count = (x, cls, col) => {
-      const td = el('td', x == null ? 'cdf-num z cdf-nil' : !Number(x) ? 'cdf-num z' : 'cdf-num ' + cls, x == null ? '—' : FMT.num(Number(x)));
+    // Counts not given yet are left off a phone's card. Hovering, tapping or focusing a count
+    // names who cast those votes, once GitVote has listed them.
+    const count = (x, cls, col, names, what) => {
+      const td = el('td', x == null ? 'cdf-num z cdf-nil' : !Number(x) ? 'cdf-num z' : 'cdf-num ' + cls);
       if (heads[col]) td.dataset.label = heads[col];
+      const text = x == null ? '—' : FMT.num(Number(x));
+      if (x == null || !tip || !names || !names.length) { td.textContent = text; return td; }
+      const n = el('span', null, text);
+      tipTarget(d3.select(n), tip, () => text + ' ' + what, () => names);
+      n.classList.add('cdf-who');
+      td.append(n);
       return td;
     };
     const date = el('td', 'cdf-date');
@@ -1102,8 +1127,11 @@ dash.draw('votes-table', (tbody) => {
     const when = link(isoDay(v.date), v.comment_url);
     if (safeUrl(v.comment_url)) when.title = 'GitVote’s latest comment on this vote';
     date.append(when);
-    tr.append(what, res, favor, count(v.votes_for, 'd', 3), count(v.votes_against, 'x', 4),
-      count(v.votes_abstain, 'v', 5), count(v.not_voted, 'z', 6), date);
+    tr.append(what, res, favor,
+      count(v.votes_for, 'd', 3, voterList(v.voters_for, v.nonbinding_for), 'in favour'),
+      count(v.votes_against, 'x', 4, voterList(v.voters_against, v.nonbinding_against), 'against'),
+      count(v.votes_abstain, 'v', 5, voterList(v.voters_abstain, v.nonbinding_abstain), 'abstaining'),
+      count(v.not_voted, 'z', 6), date);
     return tr;
   }));
   if (!rows.length) emptyRow(tbody, 8, d.data.length ? 'No votes match.' : 'No votes yet.');
