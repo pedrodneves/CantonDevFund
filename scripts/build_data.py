@@ -19,8 +19,8 @@ which needs an API key:
      manager checks the wallet with 10 CC and sends the rest less those 10 CC,
      so a test transfer tied to a grant is part of its payment and counts as
      paid; one tied to no grant is listed apart ("test_transfers_unlinked"). Expired,
-     withdrawn or rejected coupons went back to the fund (data.json
-     "closed_unpaid"); any other state is issued, not minted yet
+     withdrawn, rejected, cancelled or failed coupons went back to the fund
+     (data.json "closed_unpaid"); any other state is issued, not minted yet
      ("issued_not_minted"). Every coupon is counted by status (data.json
      "lighthouse"). Payouts recorded on GitHub ("Paid via ...") are checked
      against the feed (data.json "reconciliation").
@@ -33,18 +33,42 @@ Counting rules (shown on the dashboard too):
   - Committed is each approved proposal's "Total Funding Request". Where a
     header states a base amount, the base counts; otherwise the first amount
     ("up to" amounts count in full). A monthly grant counts its rate for
-    every month since it started, including the current one.
+    every month since it started, including the current one (rate x term
+    when the proposal states an initial term).
   - A payment belongs to a milestone issue: the issue where its coupon is
     linked on GitHub, else the issue where the transaction that created it
     is linked (if that transaction created several coupons, only an issue
     the coupon's reason names), else the issue its reason names. Its grant
-    is that milestone's grant, else the PR the reason names. Payments that
-    match no grant are reported as unmatched.
+    is that milestone's grant, else the PR the reason names, else the grant
+    a non-milestone issue (an amendment) names. Payments that match no grant
+    are reported as unmatched.
 
 Run:
   GITHUB_TOKEN=... LIGHTHOUSE_API_KEY=... python3 scripts/build_data.py
   # No Lighthouse key (local runs): reuse the payments of an earlier build.
   GITHUB_TOKEN=... python3 scripts/build_data.py --payments-cache data.json
+  # --out PATH writes somewhere other than data.json at the repository root.
+The build log goes to stderr. scripts/make_dash_data.py reads the data.json
+written here, so its field names must not change.
+
+Map of this file, top to bottom (numbers are the sources above):
+  HTTP                   _request, gh, gh_paged, gh_graphql, raw_file
+  Text helpers           plain, clean_md, to_num, first_date, lead_org, canon_org
+  Approved grants (1)    parse_header, parse_committed, table_amounts,
+                         milestone_amounts, grant_record, load_grants
+  Payments (3)           fetch_lighthouse_events, parse_lighthouse_event,
+                         load_payments, coupon_out
+  Lighthouse links       lighthouse_links, paid_comments, grant_named_by_issue,
+    on GitHub            attribute_coupons: which milestone issue and grant
+                         each coupon pays
+  Milestone issues (2)   parse_milestone_title, milestone_record, load_milestones
+  Proposal PRs (4)       load_pull_requests, merged_approved_grants
+  RFPs (5)               load_rfps, load_rfp_labels, board_url
+  Assembly               one function per part of data.json: attribute_payments,
+                         reconcile_github_payouts, pick_milestones,
+                         add_grant_figures, proposal_funnel, rfp_coverage,
+                         team_figures, cumulative_timeline. build() reads the
+                         sources in order and calls them; main() writes the file.
 """
 
 import argparse
@@ -96,30 +120,50 @@ MONTH_ALT = "|".join(MONTH_NAMES)
 
 
 def log(msg):
+    """Write one line of the build log (stderr; nothing is printed to stdout)."""
     sys.stderr.write(msg + "\n")
 
 
 # ---- HTTP --------------------------------------------------------------------
 
+HTTP_TIMEOUT = 60                    # seconds for one request
+RETRY_CODES = (403, 429, 502, 503)   # rate limits and gateway errors are worth another try
+RATE_LIMIT_CODES = (403, 429)        # GitHub's rate-limit answers, with X-RateLimit-Reset
+RETRY_WAIT_MAX = 90                  # never sleep longer than this between attempts
+GH_PER_PAGE = 100                    # the most items GitHub's REST API returns a page
+
 
 def _request(url, headers, data=None, retries=3):
+    """GET `url` (POST when `data` is given) and return the response body as
+    bytes. A rate limit or gateway error is retried, `retries` attempts in
+    all: after a rate limit it waits until GitHub's X-RateLimit-Reset time (at
+    least 5 s), after anything else 10 s, then 20 s; never more than
+    RETRY_WAIT_MAX. Any other HTTP error, or the last failed attempt, raises
+    urllib.error.HTTPError. A network error with no HTTP status (DNS, timeout)
+    is not retried."""
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            if e.code in (403, 429, 502, 503) and attempt < retries - 1:
+            if e.code in RETRY_CODES and attempt < retries - 1:
                 reset = e.headers.get("X-RateLimit-Reset")
-                wait = max(5, int(reset) - int(time.time())) if reset and e.code in (403, 429) else 10 * (attempt + 1)
-                log(f"  HTTP {e.code} on {url[:80]}, retrying in {min(wait, 90)}s")
-                time.sleep(min(wait, 90))
+                if reset and e.code in RATE_LIMIT_CODES:
+                    wait = max(5, int(reset) - int(time.time()))
+                else:
+                    wait = 10 * (attempt + 1)
+                wait = min(wait, RETRY_WAIT_MAX)
+                log(f"  HTTP {e.code} on {url[:80]}, retrying in {wait}s")
+                time.sleep(wait)
                 continue
             raise
-    raise RuntimeError("giving up: " + url)
+    raise RuntimeError("giving up: " + url)  # reached only when retries < 1
 
 
 def _gh_headers():
+    """Headers for a GitHub API call, authenticated when GITHUB_TOKEN is set
+    (the REST API allows far more requests with a token)."""
     h = {"Accept": "application/vnd.github+json", "User-Agent": UA, "X-GitHub-Api-Version": "2022-11-28"}
     tok = os.environ.get("GITHUB_TOKEN")
     if tok:
@@ -128,12 +172,16 @@ def _gh_headers():
 
 
 def gh(path, params=None):
+    """GET one GitHub REST path ("/repos/<owner>/<name>/labels") with optional
+    query parameters -> the parsed JSON."""
     url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
     return json.loads(_request(url, _gh_headers()))
 
 
 def gh_paged(path, params=None):
-    params = dict(params or {}, per_page=100)
+    """Yield every item of a paginated GitHub REST list, page by page, until a
+    page comes back empty or short."""
+    params = dict(params or {}, per_page=GH_PER_PAGE)
     page = 1
     while True:
         params["page"] = page
@@ -141,12 +189,15 @@ def gh_paged(path, params=None):
         if not data:
             return
         yield from data
-        if len(data) < 100:
+        if len(data) < GH_PER_PAGE:
             return
         page += 1
 
 
 def gh_graphql(query, variables):
+    """Run a GitHub GraphQL query -> its "data". GraphQL needs a token even for
+    public data, and reports errors in the body of an HTTP 200, so they are
+    raised here."""
     if not os.environ.get("GITHUB_TOKEN"):
         raise RuntimeError("GitHub GraphQL needs GITHUB_TOKEN")
     body = json.dumps({"query": query, "variables": variables}).encode()
@@ -157,6 +208,9 @@ def gh_graphql(query, variables):
 
 
 def raw_file(path):
+    """A file of the upstream repo's main branch as text, read from
+    raw.githubusercontent.com (no API call, no token). Bytes that are not
+    UTF-8 become U+FFFD rather than stopping the build."""
     return _request(RAW + urllib.parse.quote(path), {"User-Agent": UA}).decode("utf-8", "replace")
 
 
@@ -182,6 +236,7 @@ def clean_md(s):
 
 
 def to_num(s):
+    """'1,250,000.50' -> 1250000.5; None when the text is not a number."""
     try:
         return float(s.replace(",", ""))
     except (TypeError, ValueError):
@@ -189,33 +244,42 @@ def to_num(s):
 
 
 def first_date(s):
+    """The first YYYY-MM-DD date in a text, else ''."""
     m = DATE_RE.search(s or "")
     return m.group(1) if m else ""
 
 
 def lead_org(org):
-    """'Digital Asset and Obsidian Systems' -> 'Digital Asset'."""
+    """The lead organization of a grant, to count teams: 'Digital Asset and
+    Obsidian Systems' -> 'Digital Asset'. Partners, brackets and an Inc/Ltd
+    suffix go; a short form becomes its ORG_CANON name. '(unspecified)' when
+    nothing is left."""
     lead = re.split(r"\s+(?:and|&|\+)\s+|,|\s*\(|\s+in partnership", org or "")[0].strip()
     lead = re.sub(r",?\s+(?:Inc|Ltd)\.?$", "", lead).strip()
     return ORG_CANON.get(lead, lead) or "(unspecified)"
 
 
 def canon_org(org):
+    """A header's organization cell -> plain text, a short form ("DA") turned
+    into its ORG_CANON name."""
     org = clean_md(org)
     return ORG_CANON.get(org, org)
 
 
 # ---- Approved grants (proposal files) -----------------------------------------
 
+# A two-cell table row: "| **Status** | Approved |" -> ("Status", "Approved").
 ROW_RE = re.compile(r"^\|\s*\**\s*([^|*]+?)\s*\**\s*\|\s*([^|]*?)\s*\|\s*$")
+HEADER_LINES = 60  # the header table sits at the top; rows further down are milestones and budgets
 
 
 def parse_header(body):
     """Header table of a proposal -> {lowercased field: raw value}.
     Handles `| **Status** | Approved |`, `| Status | Approved |` and the
-    older inline `**Status:** Approved`."""
+    older inline `**Status:** Approved`. The first row of a field wins; the
+    table's own header and separator rows are skipped."""
     fields = {}
-    for line in body.split("\n")[:60]:
+    for line in body.split("\n")[:HEADER_LINES]:
         m = ROW_RE.match(line.strip())
         if not m:
             continue
@@ -233,6 +297,8 @@ def parse_header(body):
 
 
 def hfield(fields, *names):
+    """The first non-empty header field among `names` (files spell some fields
+    differently: "organization", "org", "author"), else ''."""
     for n in names:
         if fields.get(n):
             return fields[n]
@@ -246,14 +312,29 @@ def month_start(text):
 
 
 def months_through(start, today):
+    """Calendar months from `start`'s month through `today`'s, both counted
+    (March to May is 3); 0 when `today` is before `start`'s month."""
     return max((today.year - start.year) * 12 + today.month - start.month + 1, 0)
 
 
+# "initial term of 12 months", "initial 6-month term"
 TERM_RE = re.compile(r"initial\s+(?:term\s+of\s+)?(\d{1,2})[\s-]*months?", re.I)
 
 
 def parse_committed(text, duration, approved, today, body=""):
-    """Funding-request text -> (committed CC, basis, recurring or None)."""
+    """Funding-request text -> (committed CC, basis, recurring).
+
+    `text` is the header's funding cell, `duration` its project-duration
+    cell, `approved` the approval date (ISO, or ''), `body` the whole file
+    (searched for an initial term the duration cell does not state).
+    committed is None when the text names no CC amount; basis says in a few
+    words how the amount was read (shown on the dashboard); recurring is
+    {"rate", "start"[, "term"]} for a monthly grant, else None.
+
+    A monthly grant with an initial term commits rate x term; one without
+    commits its rate for every month from its start (the month the duration
+    names, else the approval month) through `today`. Otherwise a stated base
+    amount counts, else the first amount."""
     t = clean_md(text)
     amounts = [to_num(m.group(1)) for m in CC_RE.finditer(t)]
     amounts = [a for a in amounts if a]
@@ -281,8 +362,9 @@ def parse_committed(text, duration, approved, today, body=""):
 
 
 def legacy_committed(body):
-    """Older files without a funding row: labelled funding line or the sum of
-    a milestone table."""
+    """Committed CC of an older file without a funding row: its labelled
+    funding line, else the sum of its milestone rows; None when neither
+    gives an amount."""
     m = re.search(r"(?:Total\s+)?Funding\s+Request(?:ed)?\W{0,8}([\d,]{5,}(?:\.\d+)?)\s*CC", body, re.I)
     if m:
         return to_num(m.group(1))
@@ -291,7 +373,8 @@ def legacy_committed(body):
     return total or None
 
 
-MS_TABLE_RE = re.compile(r"(?:Milestone|M)\s*(\d+)\b[^\n]*?(\d[\d,]{3,}(?:\.\d+)?)\s*(?:CC|Canton\s*Coin)", re.I)
+# "Milestone 2 ... 444,000 CC" (or "M2 ...") anywhere on one line, in a table or in prose.
+MS_LINE_RE = re.compile(r"(?:Milestone|M)\s*(\d+)\b[^\n]*?(\d[\d,]{3,}(?:\.\d+)?)\s*(?:CC|Canton\s*Coin)", re.I)
 
 # A milestone table row: its first cell is "Milestone 2", "M2" or a bare "2"
 # ("2", "2 – Title", "2. Title"), and it states an amount: "444,000 CC" or an
@@ -305,7 +388,10 @@ CELL_NO_PAYMENT_RE = re.compile(r"no\s+(?:separate\s+)?payment\b", re.I)
 
 
 def table_amounts(text):
-    """[(milestone number, CC)] from the milestone rows of markdown tables, in order."""
+    """[(milestone number, CC)] from the milestone rows of markdown tables, in
+    order. The row above each separator row is remembered as the header, so a
+    bare number counts only in a column whose header says CC. In each row the
+    first cell after the milestone number that states an amount gives it."""
     out, header, prev = [], [], None
     for line in (text or "").split("\n"):
         s = line.strip()
@@ -345,27 +431,33 @@ def milestone_amounts(body):
     out = {}
     for n, amt in table_amounts(body):
         out.setdefault(n, amt)
-    for m in MS_TABLE_RE.finditer(body or ""):
+    for m in MS_LINE_RE.finditer(body or ""):
         n, amt = int(m.group(1)), to_num(m.group(2))
         if amt and n not in out:
             out[n] = amt
     return out
 
 
+# Words file_title() writes in capitals: acronyms that appear in file names.
+TITLE_UPPER_WORDS = {"da", "sdk", "pqs", "bft", "oss", "ui", "ux", "api", "sv", "vm", "dex", "cip", "iss",
+                     "lms", "dpm", "ai", "eu", "cc", "rfp", "rwa", "defi", "tee", "tta", "brv", "dar", "zk"}
+
+
 def file_title(path):
-    """'proposals/2026-03-DA-token-standard-v2.md' -> 'Token Standard V2'."""
+    """'proposals/2026-03-DA-token-standard-v2.md' -> 'Token Standard V2'.
+    The date, an RFP number and the organization prefix go; at most 80
+    characters. A fallback: add_grant_figures() prefers the PR title."""
     name = os.path.basename(path)
     name = re.sub(r"\.md$", "", name).strip()
     name = re.sub(r"^\d{4}\s*-\s*\d{2}\s*-?\s*", "", name)
     name = re.sub(r"^(?:RFP|rfp)[-_ ]?[\d-]+[-_ ]", "", name)
     name = re.sub(r"^[A-Za-z]{2,14}-", "", name, count=1)
     words = re.sub(r"[-_]+", " ", name).split()
-    keep_upper = {"da", "sdk", "pqs", "bft", "oss", "ui", "ux", "api", "sv", "vm", "dex", "cip", "iss",
-                  "lms", "dpm", "ai", "eu", "cc", "rfp", "rwa", "defi", "tee", "tta", "brv", "dar", "zk"}
     out = []
     for w in words:
         lw = w.lower()
-        out.append(w.upper() if lw in keep_upper else ("V" + lw[1:] if re.fullmatch(r"v\d+", lw) else w[:1].upper() + w[1:]))
+        out.append(w.upper() if lw in TITLE_UPPER_WORDS
+                   else ("V" + lw[1:] if re.fullmatch(r"v\d+", lw) else w[:1].upper() + w[1:]))
     return plain(" ".join(out))[:80]
 
 
@@ -386,6 +478,9 @@ def pr_title_name(title):
 
 
 def is_proposal_path(path):
+    """Is `path` a proposal file: a .md under proposals/ or rfps/ that is not
+    a README, a file starting with "_" (templates) or an *_evidence.md
+    attachment?"""
     if not re.match(r"^(proposals|rfps)/.+\.md$", path):
         return False
     base = os.path.basename(path).lower()
@@ -393,7 +488,11 @@ def is_proposal_path(path):
 
 
 def grant_record(path, body, f, pr, approved, today):
-    """One approved grant from its proposal file (`f` is the parsed header)."""
+    """One approved grant from its proposal file: `f` is the parsed header,
+    `pr` the pull request that stands for the grant, `approved` its approval
+    date. "_ms_amounts" (the file's milestone schedule) is for
+    load_milestones() only and is removed before output. PR_OVERRIDES
+    entries are applied last."""
     created = first_date(hfield(f, "created"))
     duration = clean_md(hfield(f, "project duration", "duration"))
     funding = hfield(f, "total funding request", "funding request", "total funding", "grant amount")
@@ -401,7 +500,8 @@ def grant_record(path, body, f, pr, approved, today):
     if committed is None:
         committed, basis = legacy_committed(body), "from the proposal body"
     org = canon_org(hfield(f, "organization", "org", "author"))
-    rfps = sorted({int(x) for x in re.findall(r"RFP\s*[-#]?\s*0*(\d{1,2})\b", clean_md(hfield(f, "rfp", "rfp / roadmap area")), re.I)})
+    rfp_cell = clean_md(hfield(f, "rfp", "rfp / roadmap area"))
+    rfps = sorted({int(x) for x in re.findall(r"RFP\s*[-#]?\s*0*(\d{1,2})\b", rfp_cell, re.I)})
     g = {
         "pr": pr,
         "name": file_title(path),
@@ -426,8 +526,12 @@ def grant_record(path, body, f, pr, approved, today):
 
 
 def load_grants(today):
-    """-> (approved grants by PR, draft files, folded PR aliases,
-    {draft path: (header, body)} for the merged-with-Approved rule)."""
+    """Read every proposal file on main -> (approved grants by PR, draft files
+    [{file, status}], {folded PR: the PR of the grant it was folded into},
+    {draft path: (header, body)} for merged_approved_grants()).
+
+    A file is approved when its header status says so; its PR is the header's
+    "PR" cell, else the first pull request link in the file."""
     tree = gh(f"/repos/{REPO}/git/trees/main", {"recursive": "1"})
     paths = sorted(t["path"] for t in tree.get("tree", []) if t["type"] == "blob" and is_proposal_path(t["path"]))
     log(f"  {len(paths)} proposal files")
@@ -436,11 +540,11 @@ def load_grants(today):
         body = raw_file(path)
         f = parse_header(body)
         status = clean_md(hfield(f, "status"))
-        prm = re.search(r"#\s*(\d+)", hfield(f, "pr")) or re.search(r"/pull/(\d+)", body)
         if "approv" not in status.lower():
             drafts.append({"file": path, "status": status or "(none)"})
             draft_docs[path] = (f, body)
             continue
+        prm = re.search(r"#\s*(\d+)", hfield(f, "pr")) or re.search(r"/pull/(\d+)", body)
         if not prm:
             log(f"  ! approved but no PR: {path}")
             continue
@@ -448,15 +552,23 @@ def load_grants(today):
         g = grant_record(path, body, f, pr, first_date(hfield(f, "approved")), today)
         if pr in grants:
             # Two files for one grant (e.g. a revised copy): keep the one with
-            # a parsed amount and the later approval date.
+            # the larger amount (a parsed amount beats none), then the later
+            # approval date; on a tie, the first file read.
             old = grants[pr]
             if (g["committed"], g["approved"]) <= (old["committed"], old["approved"]):
                 old.setdefault("other_files", []).append(path)
                 continue
             g["other_files"] = old.get("other_files", []) + [old["file"]]
         grants[pr] = g
-    # An older copy of a grant under another PR number: no amount of its own,
-    # same lead organization and approval date as a grant that has one.
+    aliases = fold_amountless_copies(grants)
+    return grants, drafts, aliases, draft_docs
+
+
+def fold_amountless_copies(grants):
+    """Fold away an older copy of a grant filed under another PR number: an
+    approved grant with no amount of its own and the same lead organization
+    and approval date as a grant that has one. Its file joins the twin's
+    "other_files". Changes `grants` in place -> {folded PR: twin's PR}."""
     aliases = {}
     for pr, g in list(grants.items()):
         if g["committed"]:
@@ -468,7 +580,13 @@ def load_grants(today):
             aliases[pr] = twin["pr"]
             del grants[pr]
             log(f"  #{pr} folded into #{twin['pr']} (same grant, no amount of its own)")
-    return grants, drafts, aliases, draft_docs
+    return aliases
+
+
+def grant_files(grants):
+    """{proposal file: the PR of its grant}, over every grant's main file and
+    its other copies."""
+    return {f: g["pr"] for g in grants.values() for f in [g["file"]] + g.get("other_files", [])}
 
 
 # ---- Payments (Lighthouse) ----------------------------------------------------
@@ -489,13 +607,15 @@ LH_TEST_MAX_CC = 100
 # Coupon states that end without a mint (the amount goes back to the fund).
 # "minted" is paid; a state in neither is issued, not minted yet.
 LH_CLOSED_UNPAID = {"expired", "withdrawn", "rejected", "cancelled", "canceled", "failed"}
-LH_MAX_PAGES = 300
+LH_PAGE_SIZE = 100   # events a page
+LH_MAX_PAGES = 300   # a guard against a cursor that never ends, far above the feed's size
 
 
 def fetch_lighthouse_events():
-    """Every event in the feed. Any page that fails, repeats or ends the
-    pagination oddly stops the build: a partial feed must never be published
-    as the paid total."""
+    """Every event in the feed -> (events, pages read). The key may be given
+    with or without its "Bearer " prefix. Any page that fails, repeats or
+    ends the pagination oddly stops the build: a partial feed must never be
+    published as the paid total."""
     api_key = os.environ.get("LIGHTHOUSE_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("LIGHTHOUSE_API_KEY is not set. Locally, pass --payments-cache data.json.")
@@ -505,7 +625,8 @@ def fetch_lighthouse_events():
     while True:
         if pages >= LH_MAX_PAGES:
             raise RuntimeError(f"Lighthouse: more than {LH_MAX_PAGES} pages; raise LH_MAX_PAGES rather than truncate.")
-        url = LIGHTHOUSE_EVENTS + "?limit=100" + (f"&cursor_id={urllib.parse.quote(str(cursor))}" if cursor else "")
+        url = f"{LIGHTHOUSE_EVENTS}?limit={LH_PAGE_SIZE}" + (
+            f"&cursor_id={urllib.parse.quote(str(cursor))}" if cursor else "")
         data = json.loads(_request(url, headers))
         batch = data.get("events") or []
         pg = data.get("pagination") or {}
@@ -525,6 +646,8 @@ def fetch_lighthouse_events():
 
 
 def hex_id(v):
+    """A ledger id (contract or update id) in lower case, or None when it is
+    not 20 or more hex digits."""
     v = str(v or "").strip().lower()
     return v if re.fullmatch(r"[0-9a-f]{20,}", v) else None
 
@@ -532,13 +655,17 @@ def hex_id(v):
 def parse_lighthouse_event(ev):
     """One Lighthouse coupon -> a record with its kind. No event is dropped
     here; the caller counts every kind:
-      minted  minted by the grantee, more than 100 CC: paid
-      test    minted, 100 CC or less: a test transfer, paid when it is tied
-              to a grant (the first part of that payment), else listed apart
-      closed  expired, withdrawn or rejected: never paid, back in the fund
+      minted  minted by the grantee, more than LH_TEST_MAX_CC: paid
+      test    minted, LH_TEST_MAX_CC or less: a test transfer, paid when it
+              is tied to a grant (the first part of that payment), else
+              listed apart
+      closed  a state in LH_CLOSED_UNPAID (expired, withdrawn, rejected...):
+              never paid, back in the fund
       issued  any other state: issued by the fund manager, not minted yet
               (or a state this script does not know: see lighthouse.by_status)
-    The reason's references are kept raw; attribute_coupons() resolves them."""
+    The reason's references are kept raw (pr_ref, reason_issue, hash_refs,
+    named, ms); attribute_coupons() resolves them and adds issue, grant,
+    attributed_by and comment_url."""
     reason = ev.get("reason", "") or ""
     status = (ev.get("status") or "").strip().lower()
     amt = to_num(str(ev.get("amount", 0))) or 0.0
@@ -576,7 +703,10 @@ def parse_lighthouse_event(ev):
 
 
 def cached_coupons(d):
-    """The coupons of an earlier data.json, parsed again as feed events."""
+    """The coupons of an earlier data.json `d`, parsed again as feed events.
+    A current file lists paid coupons under "payments" and the others under
+    "closed_unpaid", "issued_not_minted" and "test_transfers_unlinked"; a file
+    from the earlier generator has only each grant's paid rows ("tx")."""
     if "payments" in d:
         rows = [dict(p, status=p.get("status") or "minted") for p in d["payments"]]
         rows += [p for p in (d.get("closed_unpaid") or []) + (d.get("issued_not_minted") or [])
@@ -599,30 +729,11 @@ def cached_coupons(d):
 
 
 def load_payments(cache_path):
-    """-> (every coupon as a record with its kind, when Lighthouse was read,
-    feed diagnostics)."""
+    """Every coupon, from the Lighthouse feed or, with `cache_path`, from an
+    earlier data.json -> (coupon records with their kind, when Lighthouse was
+    read, feed diagnostics for data.json "lighthouse")."""
     if cache_path:
-        d = json.load(open(cache_path))
-        recs = cached_coupons(d)
-        kinds = Counter(r["kind"] for r in recs)
-        log(f"  {kinds['minted']} payments and {kinds['test']} test transfers from cache {cache_path} "
-            f"(generated {d.get('generated_at')})")
-        # A data.json written before test transfers were kept as rows lists them
-        # in its Lighthouse counts only, so they cannot be read back from it;
-        # one from the earlier generator has paid rows only.
-        counted = (((d.get("lighthouse") or {}).get("by_kind") or {}).get("test") or {}).get("n") or 0
-        if "payments" not in d:
-            log("  ! this cache predates the Lighthouse rows: test transfers and unpaid coupons cannot be read "
-                "back from it, so paid comes out short. Build with LIGHTHOUSE_API_KEY for full figures.")
-        elif counted > kinds["test"]:
-            log(f"  ! this cache holds {kinds['test']} of the {counted} test transfers Lighthouse had: the "
-                "missing ones are left out of paid. Build with LIGHTHOUSE_API_KEY for full figures.")
-        elif not d.get("lighthouse"):
-            # Every live build records its Lighthouse counts; a file without
-            # them was built from an older cache and may be missing payments.
-            log("  ! this cache has no Lighthouse counts to check it against: paid may come out short. "
-                "Build with LIGHTHOUSE_API_KEY for full figures.")
-        return recs, d.get("payments_fetched_at") or d.get("generated_at"), d.get("lighthouse")
+        return load_cached_payments(cache_path)
     events, pages = fetch_lighthouse_events()
     recs = [parse_lighthouse_event(e) for e in events]
     diag = {"events": len(events), "pages": pages, "by_kind": {}, "by_status": {}}
@@ -639,6 +750,34 @@ def load_payments(cache_path):
     return recs, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), diag
 
 
+def load_cached_payments(cache_path):
+    """load_payments() for a local run without a Lighthouse key: the coupons,
+    fetch time and diagnostics of an earlier data.json. Warns when that file
+    cannot give every payment back, as paid would then come out short."""
+    with open(cache_path) as fh:
+        d = json.load(fh)
+    recs = cached_coupons(d)
+    kinds = Counter(r["kind"] for r in recs)
+    log(f"  {kinds['minted']} payments and {kinds['test']} test transfers from cache {cache_path} "
+        f"(generated {d.get('generated_at')})")
+    # A data.json written before test transfers were kept as rows lists them
+    # in its Lighthouse counts only, so they cannot be read back from it;
+    # one from the earlier generator has paid rows only.
+    counted = (((d.get("lighthouse") or {}).get("by_kind") or {}).get("test") or {}).get("n") or 0
+    if "payments" not in d:
+        log("  ! this cache predates the Lighthouse rows: test transfers and unpaid coupons cannot be read "
+            "back from it, so paid comes out short. Build with LIGHTHOUSE_API_KEY for full figures.")
+    elif counted > kinds["test"]:
+        log(f"  ! this cache holds {kinds['test']} of the {counted} test transfers Lighthouse had: the "
+            "missing ones are left out of paid. Build with LIGHTHOUSE_API_KEY for full figures.")
+    elif not d.get("lighthouse"):
+        # Every live build records its Lighthouse counts; a file without
+        # them was built from an older cache and may be missing payments.
+        log("  ! this cache has no Lighthouse counts to check it against: paid may come out short. "
+            "Build with LIGHTHOUSE_API_KEY for full figures.")
+    return recs, d.get("payments_fetched_at") or d.get("generated_at"), d.get("lighthouse")
+
+
 # data.json fields of a payment, and of a coupon that was not paid.
 PAYMENT_KEYS = ("pr_ref", "issue", "ms", "amt", "date", "reason", "grant", "contract_id", "update_id", "status",
                 "test", "event_time", "lighthouse_url", "comment_url", "attributed_by")
@@ -646,10 +785,16 @@ UNPAID_KEYS = ("date", "amt", "status", "test", "issue", "grant", "pr_ref", "ms"
                "event_time", "lighthouse_url", "comment_url", "attributed_by")
 
 
+def coupon_url(p):
+    """The coupon's page on Lighthouse, or None when its contract id is unknown."""
+    return LIGHTHOUSE_COUPON + p["contract_id"] if p.get("contract_id") else None
+
+
 def coupon_out(p, keys):
-    """A coupon record for data.json, with a link to its Lighthouse page."""
-    p["lighthouse_url"] = LIGHTHOUSE_COUPON + p["contract_id"] if p.get("contract_id") else None
-    return {k: p.get(k) for k in keys}
+    """A coupon record for data.json: its `keys` fields in that order, with
+    lighthouse_url, the link to its Lighthouse page."""
+    row = dict(p, lighthouse_url=coupon_url(p))
+    return {k: row.get(k) for k in keys}
 
 
 # ---- Lighthouse links on GitHub ----------------------------------------------------
@@ -668,6 +813,7 @@ def load_comments():
 
 
 def comment_number(c):
+    """The number of the issue or pull request a comment is on."""
     return int(c["issue_url"].rsplit("/", 1)[-1])
 
 
@@ -705,6 +851,9 @@ def paid_comments(comments):
     return out
 
 
+# A link to a grant's pull request in an issue body: "Proposal: https://github.com/<repo>/pull/444".
+BODY_PR_RE = re.compile(r"(?:Proposal|PR)\W{0,20}https://github\.com/" + re.escape(REPO) + r"/pull/(\d+)", re.I)
+
 # An issue that is not a milestone (an amendment, a monthly issue whose title
 # names no month) can still name its grant: "#269" or "PR 50" or a trailing
 # "... Open Source 50" in its title, "Amends: #444" or a PR link in its body.
@@ -714,12 +863,15 @@ ISSUE_TITLE_GRANT_RES = (
     re.compile(r"/pull/(\d+)"),
 )
 ISSUE_TITLE_TAIL_RE = re.compile(r"(\S+)\s+(\d{1,4})\s*$")
+# A trailing number after one of these words counts something else, not a PR.
 NOT_A_PR_WORD_RE = re.compile(r"(?:milestones?|m|phase|part|tranche|month|week|step|stage|version|v|q[1-4]?|\W*)", re.I)
 ISSUE_AMENDS_RE = re.compile(r"\bAmends\W{0,8}#?\s*(\d{1,5})\b", re.I)
 
 
 def grant_named_by_issue(n, other_issues, resolve):
-    """The one grant a non-milestone issue names, else None."""
+    """The one grant a non-milestone issue names, else None (also when it
+    names several). `other_issues` is {issue number: (title, body)} from
+    load_milestones(); `resolve` maps a PR number to its grant."""
     if n not in other_issues:
         return None
     title, body = other_issues[n]
@@ -732,7 +884,52 @@ def grant_named_by_issue(n, other_issues, resolve):
     return named.pop() if len(named) == 1 else None
 
 
-def attribute_coupons(recs, coupon_links, tx_links, issue_to_pr, resolve, issue_grant, update_sizes=None,
+def reason_refs(p, issue_to_pr, resolve):
+    """(milestone issue, PR) a coupon's reason names. A bare "#n" can be
+    either, as issues and pull requests share one number sequence: it is the
+    issue when it is a known milestone issue and the reason names no issue
+    otherwise, else the PR when it resolves to a grant and the reason names no
+    PR otherwise."""
+    r_issue, pr_ref = p["reason_issue"], p["pr_ref"]
+    for n in p["hash_refs"]:
+        if r_issue is None and n in issue_to_pr:
+            r_issue = n
+        elif pr_ref is None and resolve(n):
+            pr_ref = n
+    return r_issue, pr_ref
+
+
+def linked_issue(p, coupon_links, tx_links, update_sizes, report):
+    """The issue whose comments record a coupon -> (issue, rule, links), or
+    (None, None, []) when no GitHub link settles it. The rules, in order:
+    "comment" (the coupon itself is linked), then "transaction" (the
+    transaction that created it is linked; when that transaction created
+    several coupons, only a linking issue the coupon's reason names counts).
+    Among several linking issues the one the reason names wins; for a coupon
+    linked on several issues, none of them named, the first record does."""
+    for rule, ident, table in (("comment", p.get("contract_id"), coupon_links),
+                               ("transaction", p.get("update_id"), tx_links)):
+        links = table.get(ident, []) if ident else []
+        cands = list(dict.fromkeys(l["issue"] for l in links))
+        named = [n for n in cands if n in p["named"]]
+        if rule == "transaction" and update_sizes.get(ident, 0) > 1:
+            cands = named  # a batch: the link names the transaction, not this coupon
+        issue = None
+        if len(cands) == 1:
+            issue = cands[0]
+        elif len(named) == 1:
+            issue = named[0]
+        elif cands and rule == "comment":
+            issue = cands[0]  # linked on several issues, none named: the first record
+            if report:
+                log(f"  ! coupon {p['contract_id'][:16]}... linked on issues {cands}, its reason names "
+                    f"none of them: #{issue}")
+        if issue:
+            return issue, rule, links
+    return None, None, []
+
+
+def attribute_coupons(recs, coupon_links, tx_links, issue_to_pr, resolve, issue_grant, update_sizes,
                       report=True):
     """Each coupon -> its milestone issue and grant. The issue, in this order:
       comment      the issue whose comments link the coupon itself
@@ -740,47 +937,26 @@ def attribute_coupons(recs, coupon_links, tx_links, issue_to_pr, resolve, issue_
       transaction  the issue whose comments link the transaction that created
                    it (/transactions/<update id>). One transaction can create
                    coupons for several milestones, so when it holds more than
-                   one coupon (`update_sizes`: coupons per update id in the
-                   feed) only a linking issue the coupon's reason names counts;
+                   one coupon (`update_sizes`: coupons per update id over the
+                   whole feed) only a linking issue the coupon's reason names
+                   counts;
       reason       the issue URL, "Issue n" or "#n" (a known milestone issue)
                    in the coupon's reason, as before.
     Where several issues link one coupon or transaction, the one the reason
-    names wins. The grant is the issue's milestone grant, else the PR the
-    reason names ("PR n", or a "#n" that is a PR), else the grant a
-    non-milestone issue names. Returns (count by rule, coupons whose GitHub
-    record and reason disagree)."""
-    if update_sizes is None:
-        update_sizes = Counter(p["update_id"] for p in recs if p.get("update_id"))
+    names wins (see linked_issue). The grant is the issue's milestone grant,
+    else the PR the reason names ("PR n", or a "#n" that is a PR), else the
+    grant a non-milestone issue names (`issue_grant`).
+
+    Sets issue, pr_ref, grant, attributed_by and comment_url on each record.
+    Running it again over the same records gives the same result. `report`
+    logs the coupons linked on several issues and those whose GitHub record
+    and reason disagree. Returns (count by rule, those disagreements)."""
     by_rule, disagree = Counter(), []
     for p in recs:
-        r_issue, pr_ref = p["reason_issue"], p["pr_ref"]
-        for n in p["hash_refs"]:  # a bare "#n" is an issue or a PR: one number sequence
-            if r_issue is None and n in issue_to_pr:
-                r_issue = n
-            elif pr_ref is None and resolve(n):
-                pr_ref = n
-        issue, via, links = None, None, []
-        for rule, ident, table in (("comment", p.get("contract_id"), coupon_links),
-                                   ("transaction", p.get("update_id"), tx_links)):
-            links = table.get(ident, []) if ident else []
-            cands = list(dict.fromkeys(l["issue"] for l in links))
-            named = [n for n in cands if n in p["named"]]
-            if rule == "transaction" and update_sizes.get(ident, 0) > 1:
-                cands = named  # a batch: the link names the transaction, not this coupon
-            if len(cands) == 1:
-                issue = cands[0]
-            elif len(named) == 1:
-                issue = named[0]
-            elif cands and rule == "comment":
-                issue = cands[0]  # linked on several issues, none named: the first record
-                if report:
-                    log(f"  ! coupon {p['contract_id'][:16]}... linked on issues {cands}, its reason names "
-                        f"none of them: #{issue}")
-            if issue:
-                via = rule
-                break
+        r_issue, pr_ref = reason_refs(p, issue_to_pr, resolve)
+        issue, via, links = linked_issue(p, coupon_links, tx_links, update_sizes, report)
         if issue is None:
-            issue, links = r_issue, []
+            issue = r_issue
             via = "reason" if (r_issue or pr_ref) else None
         grant = issue_to_pr.get(issue) if issue else None
         if grant is None and pr_ref:
@@ -804,20 +980,22 @@ def attribute_coupons(recs, coupon_links, tx_links, issue_to_pr, resolve, issue_
 
 # ---- Milestone issues ----------------------------------------------------------
 
+# How a milestone issue's title names its grant's PR and the milestone:
+# "#48 - Milestone 2", "48 Milestone 2". "Mileston?e?" also takes the
+# misspellings "Mileston" and "Milestoe".
 TITLE_RE = re.compile(r"#\s*(\d+)\s*[-–—:]?\s*Mileston?e?\s*(\d+)", re.I)
 TITLE_NOHASH_RE = re.compile(r"\b(\d{1,4})\s*[-–—:]?\s*Mileston?e?\s*(\d+)", re.I)
 # A month, with its year when the title gives one ("- March 2027").
 TITLE_MONTH_RE = re.compile(r"\b(\d{1,4})\s*[-–—:]?\s*(" + MONTH_ALT + r")(?:\s+(20\d\d))?\b", re.I)
 TITLE_SUFFIX_MONTH_RE = re.compile(r"[-–—(]\s*(" + MONTH_ALT + r")(?:\s+(20\d\d))?\s*\)?\s*$", re.I)
+TITLE_MS_RE = re.compile(r"\bMileston?e?\s*(\d+)", re.I)
+# The milestone's own title: the text after "Milestone N" ("Milestone 2: Wallet SDK").
+MS_HEADING_RE = re.compile(r"Mileston?e?\s*\d+\s*[:\-–—]?\s*(.+)$", re.I)
 FUNDING_LINE_RE = re.compile(r"(?:^|\n)[\s*_>#-]*Funding[\s*_]*:?[\s*_]*(\d[\d,]*(?:\.\d+)?)\s*CC", re.I)
 # A bot tracking issue ("PR #1000 — Milestone 1: ...") and its parent, which
 # names the proposal file: "Parent: #1293" -> "Proposal: `proposals/....md`".
 PARENT_ISSUE_RE = re.compile(r"^\s*Parent:\s*#(\d+)", re.I | re.M)
 TRACKED_FILE_RE = re.compile(r"^\s*Proposal:\s*`([^`\n]+)`", re.I | re.M)
-
-
-BODY_PR_RE = re.compile(r"(?:Proposal|PR)\W{0,20}https://github\.com/" + re.escape(REPO) + r"/pull/(\d+)", re.I)
-TITLE_MS_RE = re.compile(r"\bMileston?e?\s*(\d+)", re.I)
 
 # Milestone issues whose title names the wrong PR and whose body links none.
 # Title text -> the grant's PR.
@@ -831,8 +1009,13 @@ def parse_milestone_title(title, body, resolve, year="", parent_grant=None):
     PR number to the grant it belongs to (or None). A month reads "March
     2027": the year in the title, else `year` (the year the issue was opened).
     `parent_grant` is the grant whose file a bot tracking issue's parent names,
-    used when the title's PR (an edit of several files) resolves to none."""
+    used when the title's PR (an edit of several files) resolves to none.
+
+    Tried in order: "#PR Milestone N" (or without the "#"), "PR Month" (a
+    monthly milestone: no number), then a "Milestone N" title whose grant
+    comes from TITLE_GRANT_FIXES, the body's proposal link or the parent."""
     def month_of(name, y):
+        """'march', '2027' -> 'March 2027'; the issue's year when `y` is empty."""
         return f"{name.capitalize()} {y or year}".strip()
     sm = TITLE_SUFFIX_MONTH_RE.search(title)
     month = month_of(sm.group(1), sm.group(2)) if sm else ""
@@ -873,19 +1056,72 @@ def issue_amount(body, n=None):
     return next((amt for k, amt in rows if k == n), rows[0][1] if rows else None)
 
 
+def issue_labels(issue):
+    """The names of an issue's labels, in lower case."""
+    return {l["name"].lower() for l in issue.get("labels", [])}
+
+
+def vote_state(labels):
+    """'open', 'passed' or 'failed' from an issue's GitVote label, else ''
+    (no vote). Should an issue carry two, the first of that order wins."""
+    for state in ("open", "passed", "failed"):
+        if "gitvote/" + state in labels:
+            return state
+    return ""
+
+
+def milestone_title(title):
+    """The milestone's own title from its issue title: the text after
+    "Milestone N", without a trailing month or an unmatched ")"; '' for a
+    title without "Milestone N"."""
+    heading = MS_HEADING_RE.search(title)
+    ms_title = plain(TITLE_SUFFIX_MONTH_RE.sub("", heading.group(1))).strip(" -–—:_*") if heading else ""
+    while ms_title.endswith(")") and ms_title.count(")") > ms_title.count("("):
+        ms_title = ms_title[:-1].rstrip()
+    return ms_title
+
+
+def milestone_record(issue, labels, parsed, grants):
+    """One milestone issue -> its record. `parsed` is parse_milestone_title()'s
+    (grant pr, milestone number, month). The amount is the issue's own, else
+    the proposal's schedule for that milestone number, else a monthly grant's
+    rate; None when none of them gives one. The label reads "Milestone 2:
+    Title (March 2027)", or "Monthly milestone ..." without a number."""
+    pr, n, month = parsed
+    title = issue.get("title") or ""
+    ms_title = milestone_title(title)
+    amount = issue_amount(issue.get("body"), n)
+    if amount is None and n is not None:
+        amount = grants[pr]["_ms_amounts"].get(n)
+    if amount is None and grants[pr].get("recurring"):
+        amount = grants[pr]["recurring"]["rate"]
+    label = "Milestone " + str(n) if n is not None else "Monthly milestone"
+    if ms_title:
+        label += ": " + ms_title
+    if month:
+        label += f" ({month})"
+    return {
+        "pr": pr, "n": n, "month": month, "issue": issue["number"], "url": issue.get("html_url"),
+        "state": issue.get("state", ""), "vote": vote_state(labels), "ms_title": ms_title, "label": label[:140],
+        "amount": amount, "created": (issue.get("created_at") or "")[:10],
+    }
+
+
 def load_milestones(grants, resolve, file_grant=None):
-    """-> (milestone issues, {other issue: (title, body)}). The other issues
-    are kept for payments recorded on them (see grant_named_by_issue).
-    `file_grant` maps a proposal file to its grant, for bot tracking issues."""
+    """Every issue of the upstream repo -> (milestone records, {other issue:
+    (title, body)}). The other issues are kept for payments recorded on them
+    (see grant_named_by_issue); proposal-tracking issues are never
+    milestones. `file_grant` maps a proposal file to its grant, so that a bot
+    tracking issue's milestones find their grant through the parent issue."""
     issues = [i for i in gh_paged(f"/repos/{REPO}/issues", {"state": "all"}) if "pull_request" not in i]
     tracked = {}  # proposal-tracking issue -> the grant of the file it tracks
     for issue in issues:
         fm = TRACKED_FILE_RE.search(issue.get("body") or "")
-        if fm and "proposal-tracking" in {l["name"].lower() for l in issue.get("labels", [])}:
+        if fm and "proposal-tracking" in issue_labels(issue):
             tracked[issue["number"]] = (file_grant or {}).get(fm.group(1).strip())
     found, others = [], {}
     for issue in issues:
-        labels = {l["name"].lower() for l in issue.get("labels", [])}
+        labels = issue_labels(issue)
         title = issue.get("title") or ""
         if "proposal-tracking" in labels:
             others[issue["number"]] = (title, issue.get("body") or "")
@@ -896,28 +1132,7 @@ def load_milestones(grants, resolve, file_grant=None):
         if not parsed:
             others[issue["number"]] = (title, issue.get("body") or "")
             continue
-        pr, n, month = parsed
-        heading = re.search(r"Mileston?e?\s*\d+\s*[:\-–—]?\s*(.+)$", title, re.I)
-        ms_title = plain(TITLE_SUFFIX_MONTH_RE.sub("", heading.group(1))).strip(" -–—:_*") if heading else ""
-        while ms_title.endswith(")") and ms_title.count(")") > ms_title.count("("):
-            ms_title = ms_title[:-1].rstrip()
-        amount = issue_amount(issue.get("body"), n)
-        if amount is None and n is not None:
-            amount = grants[pr]["_ms_amounts"].get(n)
-        if amount is None and grants[pr].get("recurring"):
-            amount = grants[pr]["recurring"]["rate"]
-        vote = ("open" if "gitvote/open" in labels else "passed" if "gitvote/passed" in labels
-                else "failed" if "gitvote/failed" in labels else "")
-        label = "Milestone " + str(n) if n is not None else "Monthly milestone"
-        if ms_title:
-            label += ": " + ms_title
-        if month:
-            label += f" ({month})"
-        found.append({
-            "pr": pr, "n": n, "month": month, "issue": issue["number"], "url": issue.get("html_url"),
-            "state": issue.get("state", ""), "vote": vote, "ms_title": ms_title, "label": label[:140],
-            "amount": amount, "created": (issue.get("created_at") or "")[:10],
-        })
+        found.append(milestone_record(issue, labels, parsed, grants))
     return found, others
 
 
@@ -940,20 +1155,26 @@ query($owner: String!, $name: String!, $after: String) {
 
 
 def load_pull_requests():
+    """Every pull request of the upstream repo, oldest first, through GraphQL
+    (the REST list carries no files) -> [{number, title, state ("OPEN",
+    "MERGED", "CLOSED"), created, merged, merged_at, author, labels,
+    adds_proposal, proposal_files, added_files, renamed_files}]. PR_QUERY
+    reads the first 30 labels and 40 files of each pull request."""
     prs, after = [], None
     while True:
         data = gh_graphql(PR_QUERY, {"owner": OWNER, "name": NAME, "after": after})["repository"]["pullRequests"]
         for n in data["nodes"]:
             files = n["files"]["nodes"]
+            added = sorted({f["path"] for f in files if f["changeType"] == "ADDED" and is_proposal_path(f["path"])})
             prs.append({
                 "number": n["number"], "title": n["title"], "state": n["state"],
                 "created": (n["createdAt"] or "")[:10], "merged": (n["mergedAt"] or "")[:10],
                 "merged_at": n["mergedAt"] or "",
                 "author": (n.get("author") or {}).get("login") or "",
                 "labels": [l["name"] for l in n["labels"]["nodes"]],
-                "adds_proposal": any(f["changeType"] == "ADDED" and is_proposal_path(f["path"]) for f in files),
+                "adds_proposal": bool(added),
                 "proposal_files": sorted({f["path"] for f in files if is_proposal_path(f["path"])}),
-                "added_files": sorted({f["path"] for f in files if f["changeType"] == "ADDED" and is_proposal_path(f["path"])}),
+                "added_files": added,
                 # New names only (GraphQL has no old name); any path, as a rename can drop ".md".
                 "renamed_files": sorted({f["path"] for f in files if f["changeType"] == "RENAMED"}),
             })
@@ -963,11 +1184,14 @@ def load_pull_requests():
 
 
 def is_amendment(p):
+    """Is pull request `p` an amendment (labelled "amendment" or titled
+    "[Amendment] ...")? An amendment never counts as a new proposal."""
     return "amendment" in [l.lower() for l in p["labels"]] or p["title"].lower().startswith("[amendment]")
 
 
-# A header status never updated after approval (a later "Withdrawn" or
-# "Rejected" is not overridden by the merge label).
+# Header statuses left over from before approval (Draft, Submitted, In review,
+# Pending, Proposed): the merge label overrides them. Any other status (a
+# later "Withdrawn" or "Rejected") is not overridden.
 HEADER_PENDING_RE = re.compile(r"draft|submitted|review|pending|proposed", re.I)
 
 
@@ -982,24 +1206,36 @@ def previous_name(path, prs):
     return None
 
 
-def merged_approved_grants(prs, grants, aliases, drafts, draft_docs, today):
-    """Approved grants whose file header still says Draft or Submitted: the
-    pull request that ADDED the file was merged with the "Approved" label.
-    A PR that only modifies files (an amendment or an edit) never adds a
-    grant here, nor does a PR labelled or titled as an amendment. The amount
-    comes from the file header as for any grant. -> {pr: grant}; the files
-    leave `drafts`."""
+MAX_RENAME_HOPS = 10  # renames followed back from one file before giving up
+
+
+def rename_origins(draft_docs, prs):
+    """{path a pull request added: the draft file now in the tree}. A draft
+    may sit under a later name: its renames are followed back (through
+    previous_name, one REST call per renaming PR) to the path a pull request
+    added. Drafts that no pull request added are left out."""
     added_by = {path for p in prs for path in p["added_files"]}
-    # A draft may sit under a later name: follow its renames back to the
-    # path a pull request added.
     origin = {}
     for path in draft_docs:
         cur, hops = path, 0
-        while cur and cur not in added_by and hops < 10:
+        while cur and cur not in added_by and hops < MAX_RENAME_HOPS:
             cur, hops = previous_name(cur, prs), hops + 1
         if cur in added_by:
             origin[cur] = path
-    taken = {f for g in grants.values() for f in [g["file"]] + g.get("other_files", [])}
+    return origin
+
+
+def merged_approved_grants(prs, grants, aliases, drafts, draft_docs, today):
+    """Approved grants whose file header still says Draft or Submitted (any
+    HEADER_PENDING_RE status, or none): the pull request that ADDED the file
+    was merged with the "Approved" label.
+    A PR that only modifies files (an amendment or an edit) never adds a
+    grant here, nor does a PR labelled or titled as an amendment. The amount
+    comes from the file header as for any grant. A file already counted
+    (under any grant) is not counted again. -> {pr: grant}; the files leave
+    `drafts` (changed in place)."""
+    origin = rename_origins(draft_docs, prs)
+    taken = set(grant_files(grants))
     new = {}
     # Latest merge first: when a path was added twice (added, reverted,
     # added again), the file in the tree comes from the last one.
@@ -1035,7 +1271,8 @@ def merged_approved_grants(prs, grants, aliases, drafts, draft_docs, today):
 
 
 def load_rfps():
-    """The numbered RFP list in the roadmap, under one '###' heading per area."""
+    """The numbered RFP list in the roadmap's "Requests for Proposals"
+    section, under one '###' heading per area -> [{n, name, area}]."""
     text = raw_file("2026-2028-strategic-roadmap.md")
     section = text.split("## Requests for Proposals", 1)[-1]
     out, area = [], None
@@ -1051,9 +1288,9 @@ def load_rfps():
             out.append({"n": int(m.group(1)), "name": clean_md(m.group(2)), "area": area})
     # Labels (rfp-15:...) and proposal headers ("RFP 15") use the roadmap's own numbers.
     # Markdown lets a list repeat "1." on every line or restart it under each heading:
-    # if most numbers repeat, number by order instead. Otherwise keep the roadmap's
-    # numbers and skip a stray line whose number is 0 or already taken, so one bad
-    # line cannot shift every later RFP onto its neighbour's label.
+    # if most numbers repeat (fewer than 80% distinct), number by order instead. Otherwise
+    # keep the roadmap's numbers and skip a stray line whose number is 0 or already taken,
+    # so one bad line cannot shift every later RFP onto its neighbour's label.
     nums = [r["n"] for r in out]
     if out and len(set(nums)) < 0.8 * len(nums):
         log("  ! the roadmap's RFP numbers mostly repeat; numbering RFPs by their order instead")
@@ -1074,7 +1311,8 @@ RFP_LABEL_RE = re.compile(r"^rfp-0*(\d+)(?::|$)", re.I)  # "rfp-15:training-docu
 
 
 def load_rfp_labels():
-    """{RFP number: its label on the upstream repo}."""
+    """{RFP number: its label on the upstream repo}; of two labels for one
+    RFP the first listed is kept."""
     out = {}
     for lab in gh_paged(f"/repos/{REPO}/labels"):
         m = RFP_LABEL_RE.match(lab.get("name") or "")
@@ -1095,77 +1333,47 @@ def board_url(label):
 
 
 def label_fits(label, name):
-    """Does the label's slug ("training-documentation") share a word with the RFP's name?"""
+    """Does the label's slug ("training-documentation") share a word with the
+    RFP's name? Only to warn about a label that may belong to another RFP."""
     slug = label.split(":", 1)[1] if ":" in label else ""
     words = [w for w in re.split(r"[-_\s]+", slug) if len(w) >= 3]
     return not words or any(w[:4].lower() in name.lower() for w in words)
 
 
 # ---- Assembly ---------------------------------------------------------------------
+# build() reads the sources in turn, then each function below computes one
+# part of data.json from what was read.
+
+# First month of the teams-over-time series. It starts before the first
+# approved grant (March 2026), so the chart opens at zero teams.
+TEAMS_SINCE = date(2026, 2, 1)
+STALE_DAYS = 90       # an open proposal older than this counts in "open_over_90_days"
+UNNUMBERED_LAST = 99  # sort key that puts milestones without a number (monthly) after numbered ones
 
 
 def quarter(d):
+    """'2026-05-14' -> 'Q2 2026'."""
     return f"Q{(int(d[5:7]) - 1) // 3 + 1} {d[:4]}"
 
 
-def build(payments_cache=None):
-    now = datetime.now(timezone.utc)
-    today = now.date()
-
-    log("Approved grants from proposal files...")
-    grants, drafts, aliases, draft_docs = load_grants(today)
-    folded = set(aliases)
-    log(f"  {len(grants)} approved grants, {sum(g['committed'] for g in grants.values()):,.0f} CC committed")
-
-    log("Payments...")
-    coupons, payments_at, lh_diag = load_payments(payments_cache)
-    tests = [p for p in coupons if p["kind"] == "test"]        # minted, 100 CC or less
-    closed = [p for p in coupons if p["kind"] == "closed"]     # expired, withdrawn, rejected: back in the fund
-    issued = [p for p in coupons if p["kind"] == "issued"]     # issued, not minted yet
-
-    log("GitHub comments (payout records)...")
-    comments = load_comments()
-    gh_paid = paid_comments(comments)
-
-    log("Pull requests...")
-    prs = load_pull_requests()
-    pr_by_num = {p["number"]: p for p in prs}
-
-    # Approved by merge: the header still says Draft or Submitted, but the
-    # PR that added the file was merged with the "Approved" label.
-    by_merge = merged_approved_grants(prs, grants, aliases, drafts, draft_docs, today)
-    if by_merge:
-        grants.update(by_merge)
-        log(f"  {len(grants)} approved grants with {len(by_merge)} approved by merge, "
-            f"{sum(g['committed'] for g in grants.values()):,.0f} CC committed")
-
-    # A later PR that edits exactly one grant's file (an update or amendment)
-    # stands for that grant: milestone issues and payments sometimes name it.
-    file_owner = {f: g["pr"] for g in grants.values() for f in [g["file"]] + g.get("other_files", [])}
+def add_edit_aliases(prs, grants, file_owner, aliases):
+    """A later PR that edits exactly one grant's file (an update or
+    amendment) stands for that grant: milestone issues and payments sometimes
+    name it. Adds each such PR to `aliases` (in place; an alias already there
+    is kept). `file_owner` is grant_files(grants)."""
     for p in prs:
         owners = {file_owner[f] for f in p["proposal_files"] if f in file_owner}
         if len(owners) == 1 and p["number"] not in grants and not p["adds_proposal"]:
             aliases.setdefault(p["number"], owners.pop())
 
-    def resolve(pr):
-        return pr if pr in grants else aliases.get(pr)
 
-    log("Milestone issues...")
-    found, other_issues = load_milestones(grants, resolve, file_owner)
-
-    log("RFPs from the roadmap and their labels...")
-    rfp_list = load_rfps()
-    rfp_labels = load_rfp_labels()
-
-    # -- Coupons -> milestone issues and grants: the issue where the coupon
-    #    (or the transaction that created it) is linked on GitHub, else the
-    #    issue or PR its reason names. See attribute_coupons().
-    issue_to_pr = {m["issue"]: m["pr"] for m in found}
-    coupon_links, tx_links = lighthouse_links(comments, set(pr_by_num))
-
-    def issue_grant(n):
-        return grant_named_by_issue(n, other_issues, resolve)
-    log("Payments -> milestone issues...")
+def attribute_payments(coupons, comments, pr_numbers, issue_to_pr, resolve, issue_grant):
+    """Give every coupon its milestone issue and grant (attribute_coupons) and
+    pick out what is paid -> (payments, test transfers tied to no grant,
+    payments by attribution rule, payments whose GitHub link and reason
+    disagree). Logs the counts, the unlinked test transfers and every payment
+    that matches no grant."""
+    coupon_links, tx_links = lighthouse_links(comments, pr_numbers)
     update_sizes = Counter(p["update_id"] for p in coupons if p.get("update_id"))  # coupons per transaction
     attribute_coupons(coupons, coupon_links, tx_links, issue_to_pr, resolve, issue_grant, update_sizes,
                       report=False)
@@ -1175,7 +1383,7 @@ def build(payments_cache=None):
     # paid. One tied to no grant (a check of the fund's own setup) is listed
     # apart and not paid.
     payments = [p for p in coupons if p["kind"] == "minted" or (p["kind"] == "test" and p["grant"])]
-    tests_unlinked = [p for p in tests if not p["grant"]]
+    tests_unlinked = [p for p in coupons if p["kind"] == "test" and not p["grant"]]
     # The same attribution again over the payments alone (it gives the same
     # result), so the counts and warnings cover exactly what is paid.
     by_rule, disagreements = attribute_coupons(payments, coupon_links, tx_links, issue_to_pr, resolve, issue_grant,
@@ -1188,19 +1396,17 @@ def build(payments_cache=None):
     for p in payments:
         if not p["grant"]:
             log(f"  ! no grant for {p['date']} {p['amt']:,.0f} CC (issue {p['issue']}): {p['reason'][:100]!r}")
-    paid_issues = defaultdict(float)
-    for p in payments:
-        if p["grant"] and p.get("issue"):
-            paid_issues[p["issue"]] += p["amt"]
-    # Only a real payment makes a milestone paid: a test transfer can come a day
-    # before the rest of the payment.
-    main_paid_issues = {p["issue"] for p in payments if p["grant"] and p.get("issue") and p["kind"] == "minted"}
+    return payments, tests_unlinked, by_rule, disagreements
 
-    # -- Cross-check: payouts recorded on GitHub ("Paid via <link>") whose
-    #    issue has no minted payment. Amounts are the milestone's scheduled
-    #    amount, an estimate only (tranches and amendments pay less).
+
+def reconcile_github_payouts(gh_paid, coupons, payments, found, issue_to_pr):
+    """Cross-check: payouts recorded on GitHub ("Paid via <link>", from
+    paid_comments) whose issue has no minted payment -> [one record per such
+    issue], with what the feed says of the coupons its comments link
+    ("in_feed"). amount_scheduled is the milestone's scheduled amount, an
+    estimate only (tranches and amendments pay less)."""
     minted_issues = {p["issue"] for p in payments if p.get("issue") and p["kind"] == "minted"}
-    issued_issues = {p["issue"] for p in issued if p.get("issue")}
+    issued_issues = {p["issue"] for p in coupons if p["kind"] == "issued" and p.get("issue")}
     by_coupon = {p["contract_id"]: p for p in coupons if p.get("contract_id")}
     by_update = defaultdict(list)
     for p in coupons:
@@ -1230,13 +1436,43 @@ def build(payments_cache=None):
         log(f"  ! {len(missing)} payouts recorded on GitHub have no minted payment in the feed "
             f"(~{sum(m['amount_scheduled'] or 0 for m in missing):,.0f} CC scheduled): "
             + ", ".join(f"#{m['issue']} ({m['in_feed']})" for m in missing))
+    return missing
 
-    # -- Milestones: one per (grant, number, month); prefer the issue that
-    #    carries a payment, then a vote, then the earliest. An issue with a
-    #    payment or a vote of its own is never dropped: a second paid or voted
-    #    issue for one milestone (a tranche) is its own row, so every paid
-    #    issue and every vote shows. Only copies with neither are dropped.
+
+def milestone_status(m, main_paid_issues):
+    """A milestone's status: "paid" (a minted payment on its issue), else
+    from its vote ("voting", "accepted", "failed"), else its issue state
+    ("closed" or "open")."""
+    if m["issue"] in main_paid_issues:
+        return "paid"
+    if m["vote"] == "open":
+        return "voting"
+    if m["vote"] == "passed":
+        return "accepted"
+    if m["vote"] == "failed":
+        return "failed"
+    return "closed" if m["state"] == "closed" else "open"
+
+
+def pick_milestones(found, payments):
+    """One milestone per (grant, number, month) -> (milestones, issue numbers
+    of the copies dropped). Prefers the issue that carries a payment, then a
+    vote, then the earliest. An issue with a payment or a vote of its own is
+    never dropped: a second paid or voted issue for one milestone (a tranche)
+    is its own row, so every paid issue and every vote shows. Only copies
+    with neither are dropped. Monthly milestones (no number) are told apart
+    by their title too. Sets paid_cc (CC paid on the issue, test transfers
+    included) and status on each milestone kept."""
+    paid_issues = defaultdict(float)
+    for p in payments:
+        if p["grant"] and p.get("issue"):
+            paid_issues[p["issue"]] += p["amt"]
+    # Only a real payment makes a milestone paid: a test transfer can come a day
+    # before the rest of the payment.
+    main_paid_issues = {p["issue"] for p in payments if p["grant"] and p.get("issue") and p["kind"] == "minted"}
+
     def rank(m):
+        """Sort key: issues with a payment first, then with a vote, then the earliest."""
         return (m["issue"] not in paid_issues, not m["vote"], m["created"], m["issue"])
     milestones, dupes = {}, []
     for m in sorted(found, key=rank):
@@ -1248,100 +1484,106 @@ def build(payments_cache=None):
             key += (m["issue"],)
         milestones[key] = m
     for m in milestones.values():
-        m["paid"] = round(paid_issues.get(m["issue"], 0.0), 2)
-        m["status"] = ("paid" if m["issue"] in main_paid_issues else "voting" if m["vote"] == "open"
-                       else "accepted" if m["vote"] == "passed"
-                       else "failed" if m["vote"] == "failed" else "closed" if m["state"] == "closed" else "open")
+        m["paid_cc"] = round(paid_issues.get(m["issue"], 0.0), 2)
+        m["status"] = milestone_status(m, main_paid_issues)
+    return list(milestones.values()), dupes
 
-    # -- Per-grant figures
-    ms_by_pr = defaultdict(list)
-    for m in milestones.values():
-        ms_by_pr[m["pr"]].append(m)
-    pay_by_pr = defaultdict(list)
-    for p in payments:
-        if p["grant"]:
-            pay_by_pr[p["grant"]].append(p)
 
-    for pr, g in grants.items():
-        g.pop("_ms_amounts", None)
-        ms = sorted(ms_by_pr.get(pr, []),
-                    key=lambda m: (m["n"] if m["n"] is not None else 99, month_order(m["month"]), m["issue"]))
-        g["milestones"] = [{**{k: m[k] for k in ("n", "issue", "url", "state", "ms_title", "month", "label", "amount", "paid", "status", "vote")},
-                            "paid_flag": m["status"] == "paid"} for m in ms]
-        for m in g["milestones"]:
-            m["paid"], m["paid_cc"] = m.pop("paid_flag"), m["paid"]
-        txs = []
-        # In mint order: a test transfer comes before the payment it checks the wallet for.
-        for p in sorted(pay_by_pr.get(pr, []), key=lambda x: (x["date"], x.get("event_time") or "")):
-            msr = next((m for m in ms if m["issue"] == p.get("issue")), None)
-            url = f"https://github.com/{REPO}/issues/{p['issue']}" if p.get("issue") else None
-            label = msr["label"] if msr else (f"Milestone {p['ms']}" if p.get("ms") else "On-chain payment")
-            txs.append({"amt": p["amt"], "date": p["date"], "url": url, "src": "lighthouse", "issue": p.get("issue"),
-                        "issue_url": url, "ms": p.get("ms") or (msr["n"] if msr else None),
-                        "ms_title": msr["ms_title"] if msr else "",
-                        "test": p["kind"] == "test",
-                        "label": f"Test transfer · {label}" if p["kind"] == "test" else label,
-                        "lighthouse_url": LIGHTHOUSE_COUPON + p["contract_id"] if p.get("contract_id") else None,
-                        "comment_url": p.get("comment_url")})
-        g["tx"], g["ntx"] = txs, len(txs)
-        g["disbursed"] = sum(t["amt"] for t in txs)
-        g["remaining"] = max(g["committed"] - g["disbursed"], 0)
-        g["pct"] = round(g["disbursed"] / g["committed"] * 100, 1) if g["committed"] else 0
-        g["has_lighthouse"] = bool(txs)
-        # Where the unpaid part of the grant stands, by milestone state.
-        # Allocated in this order and capped at the committed amount, so the
-        # parts add up to committed (plus anything paid above it).
-        b, rest = {"paid": g["disbursed"]}, g["committed"] - g["disbursed"]
-        for st in ("accepted", "voting", "failed"):
-            want = sum(max((m["amount"] or 0) - (m["paid"] or 0), 0) for m in ms if m["status"] == st)
-            b[st] = min(want, max(rest, 0.0))
-            rest -= b[st]
-        b["not_yet"] = max(rest, 0.0)
-        b["paid_over_committed"] = max(g["disbursed"] - g["committed"], 0.0)
-        g["budget"] = {k: round(v, 2) for k, v in b.items()}
-        g["labels"] = pr_by_num.get(pr, {}).get("labels", [])
-        g["pr_title"] = pr_by_num.get(pr, {}).get("title", "")
-        g["name"] = pr_title_name(g["pr_title"]) or g["name"]
-        g["rfps"] = sorted(set(g["rfps"]) | {int(x) for l in g["labels"] for x in re.findall(r"^rfp-0*(\d+)", l)})
+def milestone_row(m):
+    """A grant's milestone for data.json. "paid" is True only for a minted
+    payment on its issue; "paid_cc" is the CC paid on it."""
+    return {"n": m["n"], "issue": m["issue"], "url": m["url"], "state": m["state"], "ms_title": m["ms_title"],
+            "month": m["month"], "label": m["label"], "amount": m["amount"], "paid": m["status"] == "paid",
+            "status": m["status"], "vote": m["vote"], "paid_cc": m["paid_cc"]}
 
-    glist = sorted(grants.values(), key=lambda g: -g["committed"])
-    unmatched = [p for p in payments if not p["grant"]]
-    total_comm = sum(g["committed"] for g in glist)
-    total_paid = sum(p["amt"] for p in payments)
-    matched_paid = total_paid - sum(p["amt"] for p in unmatched)
 
-    # -- Budget: committed split by milestone state
-    budget = {k: round(sum(g["budget"][k] for g in glist), 2)
-              for k in ("paid", "accepted", "voting", "failed", "not_yet", "paid_over_committed")}
-    ms_all = [m for g in glist for m in g["milestones"]]
-    ms_counts = Counter(m["status"] for m in ms_all)
-    ms_unknown_amt = Counter(m["status"] for m in ms_all
-                             if m["status"] in ("accepted", "voting", "failed") and m["amount"] is None)
-    linked = sum(p["amt"] for p in payments if p.get("issue") in issue_to_pr)
+def payment_row(p, ms):
+    """A grant's payment for data.json ("tx"), labelled with the milestone it
+    pays (`ms` are the grant's milestones)."""
+    msr = next((m for m in ms if m["issue"] == p.get("issue")), None)
+    url = f"https://github.com/{REPO}/issues/{p['issue']}" if p.get("issue") else None
+    label = msr["label"] if msr else (f"Milestone {p['ms']}" if p.get("ms") else "On-chain payment")
+    return {"amt": p["amt"], "date": p["date"], "url": url, "src": "lighthouse", "issue": p.get("issue"),
+            "issue_url": url, "ms": p.get("ms") or (msr["n"] if msr else None),
+            "ms_title": msr["ms_title"] if msr else "",
+            "test": p["kind"] == "test",
+            "label": f"Test transfer · {label}" if p["kind"] == "test" else label,
+            "lighthouse_url": coupon_url(p),
+            "comment_url": p.get("comment_url")}
 
-    # -- Proposal funnel. A proposal is a PR that adds a proposal file
-    #    (amendments and edits only modify one), plus every approved grant.
-    grant_prs = set(grants)
-    proposal_prs = {p["number"]: p for p in prs
-                    if p["adds_proposal"] and "amendment" not in [l.lower() for l in p["labels"]]
-                    and not p["title"].lower().startswith("[amendment]")}
-    for pr in grant_prs:
-        if pr in pr_by_num:
-            proposal_prs.setdefault(pr, pr_by_num[pr])
-    for pr in folded:  # an older copy of an approved grant, not a separate proposal
-        proposal_prs.pop(pr, None)
-    # Merged as a draft or submission: still in review, not closed.
-    pending_files = {d["file"] for d in drafts}
-    in_review = {n for n, p in proposal_prs.items() if n not in grant_prs and
-                 (p["state"] == "OPEN" or set(p["proposal_files"]) & pending_files)}
-    stale_cut = (today - timedelta(days=90)).isoformat()
-    open_prs = [proposal_prs[n] for n in sorted(in_review)]
+
+def grant_budget(committed, disbursed, ms):
+    """Where a grant's committed amount stands: paid, then the unpaid part of
+    its accepted, voting and failed milestones, then not_yet (the rest).
+    Allocated in that order and capped at the committed amount, so the parts
+    add up to committed; paid_over_committed is anything paid above it."""
+    b, rest = {"paid": disbursed}, committed - disbursed
+    for st in ("accepted", "voting", "failed"):
+        want = sum(max((m["amount"] or 0) - (m["paid_cc"] or 0), 0) for m in ms if m["status"] == st)
+        b[st] = min(want, max(rest, 0.0))
+        rest -= b[st]
+    b["not_yet"] = max(rest, 0.0)
+    b["paid_over_committed"] = max(disbursed - committed, 0.0)
+    return {k: round(v, 2) for k, v in b.items()}
+
+
+def add_grant_figures(g, ms, pays, pr_info):
+    """Fill in one grant for data.json: its milestones, payments ("tx",
+    oldest first), paid figures, budget split, PR labels and title, and its
+    RFPs from those labels. `ms` are its milestones, `pays` its payments and
+    `pr_info` its pull request ({} when unknown). The PR title, when it
+    names the project, replaces the name taken from the file name."""
+    g.pop("_ms_amounts", None)
+    ms = sorted(ms, key=lambda m: (m["n"] if m["n"] is not None else UNNUMBERED_LAST,
+                                   month_order(m["month"]), m["issue"]))
+    g["milestones"] = [milestone_row(m) for m in ms]
+    # In mint order: a test transfer comes before the payment it checks the wallet for.
+    txs = [payment_row(p, ms) for p in sorted(pays, key=lambda x: (x["date"], x.get("event_time") or ""))]
+    g["tx"], g["ntx"] = txs, len(txs)
+    g["disbursed"] = sum(t["amt"] for t in txs)
+    g["remaining"] = max(g["committed"] - g["disbursed"], 0)
+    g["pct"] = round(g["disbursed"] / g["committed"] * 100, 1) if g["committed"] else 0
+    g["has_lighthouse"] = bool(txs)
+    g["budget"] = grant_budget(g["committed"], g["disbursed"], ms)
+    g["labels"] = pr_info.get("labels", [])
+    g["pr_title"] = pr_info.get("title", "")
+    g["name"] = pr_title_name(g["pr_title"]) or g["name"]
+    g["rfps"] = sorted(set(g["rfps"]) | {int(x) for l in g["labels"] for x in re.findall(r"^rfp-0*(\d+)", l)})
+
+
+def days_to_approval(glist, pr_by_num):
+    """{quarter approved: [days from creation to approval]}, over grants with
+    both dates. Created is the header's date, else the pull request's."""
     days = defaultdict(list)
     for g in glist:
         start = g["created"] or pr_by_num.get(g["pr"], {}).get("created", "")
         if start and g["approved"] and g["approved"] >= start:
             days[quarter(g["approved"])].append((date.fromisoformat(g["approved"]) - date.fromisoformat(start)).days)
-    q_order = sorted(days, key=lambda q: (q[3:], q[:2]))
+    return days
+
+
+def proposal_funnel(prs, pr_by_num, grants, folded, drafts, glist, today):
+    """The proposal funnel -> (data.json "proposals", the proposals still in
+    review, by PR number). A proposal is a PR that adds a proposal file
+    (amendments and edits only modify one), plus every approved grant; a
+    PR folded into another grant (`folded`) is not a separate proposal. One
+    still open, or merged with its file still a draft or submission, is in
+    review; the rest that were not approved are closed unfunded."""
+    grant_prs = set(grants)
+    proposal_prs = {p["number"]: p for p in prs if p["adds_proposal"] and not is_amendment(p)}
+    for pr in grant_prs:
+        if pr in pr_by_num:
+            proposal_prs.setdefault(pr, pr_by_num[pr])
+    for pr in folded:
+        proposal_prs.pop(pr, None)
+    # Merged as a draft or submission: still in review, not closed.
+    pending_files = {d["file"] for d in drafts}
+    in_review = {n for n, p in proposal_prs.items() if n not in grant_prs and
+                 (p["state"] == "OPEN" or set(p["proposal_files"]) & pending_files)}
+    stale_cut = (today - timedelta(days=STALE_DAYS)).isoformat()
+    open_prs = [proposal_prs[n] for n in sorted(in_review)]
+    days = days_to_approval(glist, pr_by_num)
+    q_order = sorted(days, key=lambda q: (q[3:], q[:2]))  # by year, then quarter
     proposals = {
         "submitted": len(set(proposal_prs) | grant_prs),
         "people": len({p["author"] for p in proposal_prs.values() if p["author"]}),
@@ -1352,19 +1594,28 @@ def build(payments_cache=None):
         "median_days_to_approval": [[q, round(statistics.median(days[q])), len(days[q])] for q in q_order],
         "median_days_all": round(statistics.median([d for v in days.values() for d in v])) if days else None,
     }
+    return proposals, open_prs
 
-    # -- RFP coverage: open proposals by label, approved grants by label or header
+
+def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
+    """data.json "rfps": each roadmap RFP with the proposals in review that
+    carry its rfp-NN label, the approved grants that list it, its label and
+    a link to the project board filtered on that label. An RFP the roadmap
+    names "Dev Fund PR n" takes that grant's name and joins its RFPs. Warns
+    about an RFP with no label, or with a label that does not fit its name."""
     rfps = []
     for r in rfp_list:
         tag = f"rfp-{r['n']:02d}"
-        o = sorted(p["number"] for p in open_prs if any(l.lower().startswith(tag + ":") or l.lower() == tag for l in p["labels"]))
+        o = sorted(p["number"] for p in open_prs
+                   if any(l.lower().startswith(tag + ":") or l.lower() == tag for l in p["labels"]))
         a = {g["pr"] for g in glist if r["n"] in g["rfps"]}
         named = re.fullmatch(r"Dev Fund PR (\d+)", r["name"])  # an RFP the roadmap names by a grant's PR
         if named and int(named.group(1)) in grants:
-            a.add(int(named.group(1)))
-            if r["n"] not in grants[int(named.group(1))]["rfps"]:
-                grants[int(named.group(1))]["rfps"].append(r["n"])
-            r["name"] = grants[int(named.group(1))]["name"]
+            pr = int(named.group(1))
+            a.add(pr)
+            if r["n"] not in grants[pr]["rfps"]:
+                grants[pr]["rfps"].append(r["n"])
+            r["name"] = grants[pr]["name"]
         a = sorted(a)
         label = rfp_labels.get(r["n"])
         if not label:
@@ -1373,50 +1624,167 @@ def build(payments_cache=None):
             log(f"  ! RFP {r['n']} label {label!r} does not look like its name {r['name']!r}")
         rfps.append({**r, "open": len(o), "approved": len(a), "open_prs": o, "grants": a,
                      "label": label, "board_url": board_url(label) if label else None})
+    return rfps
 
-    # -- Teams
+
+def team_figures(glist, today):
+    """Teams are lead organizations -> ({team: date of its first approved
+    grant}, [[month end, teams with a grant by then]] for every month from
+    TEAMS_SINCE through today, the current month ending today)."""
     first_grant = {}
-    for g in sorted(glist, key=lambda g: g["approved"] or "9999"):
+    for g in sorted(glist, key=lambda g: g["approved"] or "9999"):  # undated grants last
         first_grant.setdefault(g["lead_org"], g["approved"])
-    grants_per_team = Counter(g["lead_org"] for g in glist)
+    over_time, d = [], TEAMS_SINCE
+    while d <= today:
+        nxt = (d.replace(day=28) + timedelta(days=4)).replace(day=1)  # the 1st of the next month
+        end = min(nxt - timedelta(days=1), today)
+        over_time.append([end.isoformat(), sum(1 for v in first_grant.values() if v and v <= end.isoformat())])
+        d = nxt
+    return first_grant, over_time
+
+
+def org_totals(glist):
+    """[{org, committed, disbursed, grants}], one row per lead organization,
+    the largest committed first."""
     by_org = defaultdict(lambda: {"committed": 0.0, "disbursed": 0.0, "grants": 0})
     for g in glist:
         o = by_org[g["lead_org"]]
         o["committed"] += g["committed"]
         o["disbursed"] += g["disbursed"]
         o["grants"] += 1
-    org_rows = sorted(({"org": k, **v} for k, v in by_org.items()), key=lambda x: -x["committed"])
-    months, d = [], date(2026, 2, 1)
-    while d <= today:
-        nxt = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
-        end = min(nxt - timedelta(days=1), today)
-        months.append([end.isoformat(), sum(1 for v in first_grant.values() if v and v <= end.isoformat())])
-        d = nxt
+    return sorted(({"org": k, **v} for k, v in by_org.items()), key=lambda x: -x["committed"])
 
-    # -- Timeline: cumulative committed (recurring grants month by month) and paid
+
+def cumulative_timeline(glist, payments, today):
+    """[[date, CC committed so far, CC paid so far]] once a week, from the
+    Monday of the first approval's week through today (the last row is
+    today). A monthly grant without a fixed term adds its rate month by month
+    from its start; any other grant adds its whole amount when approved."""
     approvals = sorted(g["approved"] for g in glist if g["approved"])
     timeline = []
-    if approvals:
-        d = date.fromisoformat(approvals[0]) - timedelta(days=date.fromisoformat(approvals[0]).weekday())
-        while True:
-            iso = min(d, today).isoformat()
-            c = 0.0
-            for g in glist:
-                if g["recurring"] and g["recurring"].get("start") and not g["recurring"].get("term"):
-                    start = date.fromisoformat(g["recurring"]["start"])
-                    c += g["recurring"]["rate"] * months_through(start, min(d, today)) if min(d, today) >= start else 0
-                elif g["approved"] and g["approved"] <= iso:
-                    c += g["committed"]
-            paid = sum(p["amt"] for p in payments if p["date"] and p["date"] <= iso)
-            timeline.append([iso, round(c), round(paid)])
-            if d >= today:
-                break
-            d = min(d + timedelta(days=7), today)
+    if not approvals:
+        return timeline
+    d = date.fromisoformat(approvals[0]) - timedelta(days=date.fromisoformat(approvals[0]).weekday())
+    while True:
+        day = min(d, today)
+        iso = day.isoformat()
+        c = 0.0
+        for g in glist:
+            if g["recurring"] and g["recurring"].get("start") and not g["recurring"].get("term"):
+                start = date.fromisoformat(g["recurring"]["start"])
+                c += g["recurring"]["rate"] * months_through(start, day) if day >= start else 0
+            elif g["approved"] and g["approved"] <= iso:
+                c += g["committed"]
+        paid = sum(p["amt"] for p in payments if p["date"] and p["date"] <= iso)
+        timeline.append([iso, round(c), round(paid)])
+        if d >= today:
+            break
+        d = min(d + timedelta(days=7), today)
+    return timeline
 
+
+def paid_by_month(payments):
+    """{YYYY-MM: CC paid that month}, in month order."""
     by_month = defaultdict(float)
     for p in payments:
         if p["date"]:
             by_month[p["date"][:7]] += p["amt"]
+    return dict(sorted(by_month.items()))
+
+
+def build(payments_cache=None):
+    """Read every source and return the data.json payload. `payments_cache`
+    is the path of an earlier data.json whose payments are reused instead of
+    calling Lighthouse. The order matters: payments are attributed once the
+    grants, their PR aliases and the milestone issues are known, and every
+    figure after that reads the attributed payments."""
+    now = datetime.now(timezone.utc)
+    today = now.date()
+
+    log("Approved grants from proposal files...")
+    grants, drafts, aliases, draft_docs = load_grants(today)
+    folded = set(aliases)  # older copies folded into a twin; the aliases added later are edits
+    log(f"  {len(grants)} approved grants, {sum(g['committed'] for g in grants.values()):,.0f} CC committed")
+
+    log("Payments...")
+    coupons, payments_at, lh_diag = load_payments(payments_cache)
+
+    log("GitHub comments (payout records)...")
+    comments = load_comments()
+    gh_paid = paid_comments(comments)
+
+    log("Pull requests...")
+    prs = load_pull_requests()
+    pr_by_num = {p["number"]: p for p in prs}
+
+    # Approved by merge: the header still says Draft or Submitted, but the
+    # PR that added the file was merged with the "Approved" label.
+    by_merge = merged_approved_grants(prs, grants, aliases, drafts, draft_docs, today)
+    if by_merge:
+        grants.update(by_merge)
+        log(f"  {len(grants)} approved grants with {len(by_merge)} approved by merge, "
+            f"{sum(g['committed'] for g in grants.values()):,.0f} CC committed")
+
+    file_owner = grant_files(grants)
+    add_edit_aliases(prs, grants, file_owner, aliases)
+
+    def resolve(pr):
+        """The grant (its PR number) that PR number `pr` stands for, else None."""
+        return pr if pr in grants else aliases.get(pr)
+
+    log("Milestone issues...")
+    found, other_issues = load_milestones(grants, resolve, file_owner)
+
+    log("RFPs from the roadmap and their labels...")
+    rfp_list = load_rfps()
+    rfp_labels = load_rfp_labels()
+
+    # -- Coupons -> milestone issues and grants: the issue where the coupon
+    #    (or the transaction that created it) is linked on GitHub, else the
+    #    issue or PR its reason names. See attribute_coupons().
+    issue_to_pr = {m["issue"]: m["pr"] for m in found}  # every milestone issue, copies included
+
+    def issue_grant(n):
+        """The grant a non-milestone issue names (grant_named_by_issue)."""
+        return grant_named_by_issue(n, other_issues, resolve)
+    log("Payments -> milestone issues...")
+    payments, tests_unlinked, by_rule, disagreements = attribute_payments(
+        coupons, comments, set(pr_by_num), issue_to_pr, resolve, issue_grant)
+    closed = [p for p in coupons if p["kind"] == "closed"]     # expired, withdrawn, rejected: back in the fund
+    issued = [p for p in coupons if p["kind"] == "issued"]     # issued, not minted yet
+    missing = reconcile_github_payouts(gh_paid, coupons, payments, found, issue_to_pr)
+
+    # -- Milestones and per-grant figures
+    milestones, dupes = pick_milestones(found, payments)
+    ms_by_pr = defaultdict(list)
+    for m in milestones:
+        ms_by_pr[m["pr"]].append(m)
+    pay_by_pr = defaultdict(list)
+    for p in payments:
+        if p["grant"]:
+            pay_by_pr[p["grant"]].append(p)
+    for pr, g in grants.items():
+        add_grant_figures(g, ms_by_pr.get(pr, []), pay_by_pr.get(pr, []), pr_by_num.get(pr, {}))
+
+    # -- Totals
+    glist = sorted(grants.values(), key=lambda g: -g["committed"])
+    unmatched = [p for p in payments if not p["grant"]]
+    total_comm = sum(g["committed"] for g in glist)
+    total_paid = sum(p["amt"] for p in payments)
+    matched_paid = total_paid - sum(p["amt"] for p in unmatched)
+    # Committed split by milestone state, over every grant (see grant_budget).
+    budget = {k: round(sum(g["budget"][k] for g in glist), 2)
+              for k in ("paid", "accepted", "voting", "failed", "not_yet", "paid_over_committed")}
+    ms_all = [m for g in glist for m in g["milestones"]]
+    ms_counts = Counter(m["status"] for m in ms_all)
+    ms_unknown_amt = Counter(m["status"] for m in ms_all
+                             if m["status"] in ("accepted", "voting", "failed") and m["amount"] is None)
+    linked = sum(p["amt"] for p in payments if p.get("issue") in issue_to_pr)
+
+    proposals, open_prs = proposal_funnel(prs, pr_by_num, grants, folded, drafts, glist, today)
+    rfps = rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants)
+    first_grant, teams_over_time = team_figures(glist, today)
+    org_rows = org_totals(glist)
 
     return {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1429,7 +1797,7 @@ def build(payments_cache=None):
             "committed": total_comm, "paid": total_paid, "paid_matched": matched_paid,
             "paid_unmatched": total_paid - matched_paid, "remaining": max(total_comm - matched_paid, 0),
             "grants": len(glist), "milestones": len(ms_all), "teams": len(first_grant),
-            "teams_repeat": sum(1 for v in grants_per_team.values() if v > 1),
+            "teams_repeat": sum(1 for o in org_rows if o["grants"] > 1),
             "payments": len(payments), "payments_linked_share": round(linked / total_paid, 4) if total_paid else None,
             "recurring_grants": sum(1 for g in glist if g["recurring"]),
             # Minted is paid, with test transfers (100 CC or less) only when they
@@ -1452,8 +1820,8 @@ def build(payments_cache=None):
                              "duplicates_ignored": len(dupes)},
         "proposals": proposals,
         "rfps": rfps,
-        "teams": {"over_time": months, "first_grant": first_grant},
-        "timeline": timeline,
+        "teams": {"over_time": teams_over_time, "first_grant": first_grant},
+        "timeline": cumulative_timeline(glist, payments, today),
         "drafts": drafts,
         "payments": [coupon_out(p, PAYMENT_KEYS) for p in payments],
         # Every Lighthouse event counted by kind and status, so a filter or a
@@ -1483,13 +1851,15 @@ def build(payments_cache=None):
         "n_grants": len(glist),
         "n_tx": len(payments),
         "n_lighthouse": len(payments),
-        "by_month": dict(sorted(by_month.items())),
+        "by_month": paid_by_month(payments),
         "org": org_rows,
         "grants": glist,
     }
 
 
 def main():
+    """Command line: build data.json (compact JSON) at --out, by default the
+    repository root, and log a one-line summary of its figures."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "data.json"))
     ap.add_argument("--payments-cache", help="reuse the payments in an earlier data.json instead of calling Lighthouse")

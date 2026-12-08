@@ -6,18 +6,36 @@ Writes one file per dataset (dash/<id>.json, each {"rows": [...], "meta": [...]}
 and dash/manifest.json with each file's sha256 and row count and the times the
 inputs were built. A file's bytes depend only on the data, never on when the
 script ran, so an unchanged dataset keeps its checksum from one build to the next.
+
+  build()   data.json + votes.json -> {dataset id: rows}
+  check()   stops the run, writing nothing, if the rows disagree with the
+            totals and counts in data.json and votes.json
+  main()    writes the files: each one's meta names its sources and holds
+            this script's own source text; then the manifest
+
+The hourly GitHub build runs this after build_data.py and build_votes.py and
+commits dash/ with them. scripts/dash_sync.py copies the files on to the second
+copy of the dashboard and checks each against the manifest.
 """
 import hashlib
 import json
 import os
 import sys
 
+# The files written, in order: dash/<id>.json for each. The page (site/runtime.js,
+# its IDS list) and dash_sync.py (FILES, plus BUILD for "build") each list the same
+# ids, so a new dataset has to be added in all three places.
 DATASETS = ["grants", "milestones", "payments", "weekly", "proposals", "approval_speed",
             "rfps", "teams_over_time", "votes", "build"]
+# A grant header's "Duration" longer than this is a sentence, not a term:
+# the grants rows leave it out.
+MAX_TERM_CHARS = 72
+BUILT_BY = {"label": "Built by", "value": "scripts/make_dash_data.py in the CantonDevFund repository"}
 
 
 def exact(x):
-    """Whole CC as an int; a fraction (two coupons of 1,064,188.5) kept to the cent."""
+    """An amount in CC (None counts as 0) as it is shown: whole CC as an int; a
+    fraction (two coupons of 1,064,188.5) kept to the cent."""
     x = float(x or 0)
     return int(x) if x == int(x) else round(x, 2)
 
@@ -25,7 +43,10 @@ def exact(x):
 def voter_names(w):
     """Who cast a vote's counted votes (voters_for, ...) and who voted without a binding
     vote (nonbinding_for, ...), as GitVote lists them: GitHub logins joined by ", ".
-    All null when GitVote has not named them, as while a vote is open."""
+    All null when GitVote has not named them, as while a vote is open.
+
+    `w` is a votes.json record's "voters" (None when not named); returns the six
+    row fields voters_for/against/abstain and nonbinding_for/against/abstain."""
     out = {}
     for pre, part in (("voters", "binding"), ("nonbinding", "non_binding")):
         for name, k in (("for", "favor"), ("against", "against"), ("abstain", "abstain")):
@@ -34,7 +55,10 @@ def voter_names(w):
 
 
 def build(d, v):
-    """Return {dataset id: rows} from the two pipeline files."""
+    """Return {dataset id: rows} from the two pipeline files.
+
+    `d` is data.json and `v` is votes.json, as loaded. Amounts go through exact().
+    """
     grants, ms_rows, pay_rows = [], [], []
     by_pr = {}
     for g in d["grants"]:
@@ -52,7 +76,7 @@ def build(d, v):
             "milestones": len(ms), "milestones_paid": sum(1 for m in ms if m["status"] == "paid"),
             "milestones_waiting": sum(1 for m in ms if m["status"] in ("accepted", "voting")),
             "recurring": bool(g["recurring"]), "url": g["url"],
-            "term": (g.get("duration") or "") if len(g.get("duration") or "") <= 72 else "",
+            "term": (g.get("duration") or "") if len(g.get("duration") or "") <= MAX_TERM_CHARS else "",
         })
         for i, m in enumerate(ms):
             ms_rows.append({
@@ -89,18 +113,20 @@ def build(d, v):
             "lighthouse_url": p.get("lighthouse_url") or "",
         })
 
-    weekly = [{"week": w, "committed": round(c), "paid": round(pd)} for w, c, pd in d["timeline"]]
-    P = d["proposals"]
+    # Running totals by week, whole CC: data.json's timeline is [week, committed, paid] rows.
+    weekly = [{"week": w, "committed": round(c), "paid": round(paid)} for w, c, paid in d["timeline"]]
+    props = d["proposals"]
     proposals = [
-        {"measure": "submitted", "label": "Proposals submitted", "value": P["submitted"]},
-        {"measure": "approved", "label": "Approved and funded", "value": P["approved"]},
-        {"measure": "open", "label": "Still open", "value": P["open"]},
-        {"measure": "closed_unfunded", "label": "Closed without funding", "value": P["closed_unfunded"]},
-        {"measure": "open_over_90_days", "label": "Open for more than 90 days", "value": P["open_over_90_days"]},
-        {"measure": "people", "label": "People who submitted", "value": P["people"]},
-        {"measure": "median_days_all", "label": "Median days from submission to approval", "value": P["median_days_all"]},
+        {"measure": "submitted", "label": "Proposals submitted", "value": props["submitted"]},
+        {"measure": "approved", "label": "Approved and funded", "value": props["approved"]},
+        {"measure": "open", "label": "Still open", "value": props["open"]},
+        {"measure": "closed_unfunded", "label": "Closed without funding", "value": props["closed_unfunded"]},
+        {"measure": "open_over_90_days", "label": "Open for more than 90 days", "value": props["open_over_90_days"]},
+        {"measure": "people", "label": "People who submitted", "value": props["people"]},
+        {"measure": "median_days_all", "label": "Median days from submission to approval",
+         "value": props["median_days_all"]},
     ]
-    speed = [{"quarter": q, "median_days": md, "approved": n} for q, md, n in P["median_days_to_approval"]]
+    speed = [{"quarter": q, "median_days": md, "approved": n} for q, md, n in props["median_days_to_approval"]]
     rfps = [{"n": r["n"], "name": r["name"], "area": r["area"], "open_proposals": r["open"],
              "approved_grants": r["approved"], "label": r.get("label") or "",
              "board_url": r.get("board_url") or ""} for r in d["rfps"]]
@@ -148,7 +174,14 @@ def differs(a, b, raw):
 
 
 def check(d, v, out):
-    """Refuse to write files that disagree with the pipeline's own totals."""
+    """Refuse to write files that disagree with the pipeline's own totals.
+
+    `out` is build()'s rows. Checks grant, payment and vote counts, committed
+    and paid totals (within differs()'s rounding allowance), unique row ids,
+    votes by status, voter names against vote counts, and rounds. On any
+    problem it exits with status 1 and lists them all, so the hourly build
+    keeps the last good files.
+    """
     g, p, votes = out["grants"], out["payments"], out["votes"]
     problems = []
     if len(g) != d["n_grants"]:
@@ -193,28 +226,34 @@ def check(d, v, out):
 
 
 def main():
+    """Command line: read the two inputs, build and check the rows, write dash/ and print a summary."""
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     data_path, votes_path, out_dir = sys.argv[1:]
-    d = json.load(open(data_path, encoding="utf-8"))
-    v = json.load(open(votes_path, encoding="utf-8"))
+    with open(data_path, encoding="utf-8") as f:
+        d = json.load(f)
+    with open(votes_path, encoding="utf-8") as f:
+        v = json.load(f)
     out = build(d, v)
     check(d, v, out)
 
-    code = open(__file__, encoding="utf-8").read()
+    with open(__file__, encoding="utf-8") as f:
+        code = f.read()
+    # Where each file's rows come from, shown with the data. Every dataset but
+    # votes and build is made from data.json.
     common = [
-        {"label": "Built by", "value": "scripts/make_dash_data.py in the CantonDevFund repository"},
+        BUILT_BY,
         {"label": "Grants & milestones from", "value": d["source"]},
         {"label": "Payments from", "value": d["disbursement_source"]},
         {"label": "Input", "value": "data.json, built by scripts/build_data.py in the CantonDevFund repository"},
     ]
     votes_meta = [
-        {"label": "Built by", "value": "scripts/make_dash_data.py in the CantonDevFund repository"},
+        BUILT_BY,
         {"label": "Votes from", "value": v["source"]},
         {"label": "Input", "value": "votes.json, built by scripts/build_votes.py in the CantonDevFund repository"},
     ]
     build_meta = [
-        {"label": "Built by", "value": "scripts/make_dash_data.py in the CantonDevFund repository"},
+        BUILT_BY,
         {"label": "Input", "value": "the generated_at times of data.json and votes.json"},
     ]
     # The code that made these files, so it can be checked and rerun as it is.
@@ -227,6 +266,8 @@ def main():
         body = json.dumps({"rows": out[name], "meta": meta}, separators=(",", ":")).encode("utf-8")
         with open(os.path.join(out_dir, name + ".json"), "wb") as f:
             f.write(body)
+        # The page and dash_sync.py use a file only when its bytes, sha256 and rows match
+        # this entry; dash_sync.py stamps its copy of the file with built_at.
         files[name] = {"file": name + ".json", "rows": len(out[name]), "bytes": len(body),
                        "sha256": hashlib.sha256(body).hexdigest(),
                        "built_at": v["generated_at"] if name == "votes" else d["generated_at"]}

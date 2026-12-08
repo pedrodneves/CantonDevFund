@@ -13,6 +13,34 @@ It never deletes anything: a replaced file stays attached to the dashboard, unus
 Every mode first checks that this file is the one the task asked for. The dashboard's address
 is read from the file the task saves in step 1.
 """
+# (The docstring above is also the message printed for a missing or unknown mode,
+# so it stays short. The rest of the map is here.)
+#
+# Between modes the task saves what the dashboard tells it under WORK, and each
+# mode reads what earlier ones left there:
+#
+#   files/<id>.json         fetch: the build's files, each checked against the manifest
+#   manifest.json           fetch: the build's manifest
+#   before/datasets/        the task: every dataset document, before any change
+#   before-build/           the task: the data/build document, if there is one
+#   versions.json           the task: each document's version, sent back as if_version
+#   check.json              check: {dataset: asset id} of the attached files this run keeps
+#   current/<asset>.json    the task: each kept file, read back with the calls check printed
+#   up/<id>-<sha8>.json     plan: a copy of each file to upload (sha8: its sha256's first 8 digits)
+#   plan.json               plan: one step per dataset, and one for data/build
+#   new/<asset>.json        the task: each uploaded file, read back
+#   w/<id>.json             writes: the data of each write in the batch
+#   writes.json             writes: what the batch writes, for verify
+#   after/datasets/, after-build/   the task: the documents after the batch
+#
+# Environment: SYNC_DIR (WORK), SYNC_SUM (the checksum file) and SYNC_URL_FILE (the
+# dashboard's address) default to the task's paths. SYNC_BASE (download dash/ from
+# here instead of main on GitHub) and SYNC_NOW (the time taken as now) are for tests.
+#
+# Each mode prints its results as lines that start with a capital word (FETCHED,
+# READ, UPLOAD, BATCH, SUMMARY, ...); a mode that stops prints one line that starts
+# "STOP: ". The task acts on those lines, so their wording and the calls they carry
+# are fixed.
 import datetime
 import glob
 import hashlib
@@ -29,22 +57,25 @@ FILES = ["grants", "milestones", "payments", "weekly", "proposals", "approval_sp
          "rfps", "teams_over_time", "votes"]  # the datasets that are attached files
 CORE = ["grants", "milestones", "payments", "votes"]  # an empty one of these means a broken build
 BUILD = "build"  # the build's read times, kept in the dashboard's store as the document data/build
-TIMES = ["data_built_at", "payments_fetched_at", "votes_built_at"]
-BY = "Dev Fund data pipeline"
+DATASETS = FILES + [BUILD]  # every file this script copies; make_dash_data.py writes the same list
+TIMES = ["data_built_at", "payments_fetched_at", "votes_built_at"]  # the fields of build.json's one row
+BY = "Dev Fund data pipeline"  # the "updated.by" of every dataset this script writes
 WORK = os.environ.get("SYNC_DIR", "/home/user/sync")
 SUM = os.environ.get("SYNC_SUM", "/home/user/sync.sha256")
 URL_FILE = os.environ.get("SYNC_URL_FILE", "/home/user/sync.url")
-BLOB = re.compile(r"/_blob/([0-9a-f]{32})")
-ASSET = re.compile(r"[0-9a-f]{32}")
+BLOB = re.compile(r"/_blob/([0-9a-f]{32})")  # a dataset's source url naming an attached file: its asset id
+ASSET = re.compile(r"[0-9a-f]{32}")  # an asset id, as a file read back into new/ is named
 MAX_UNREADABLE = 2  # more attached files than this that cannot be read back: stop, change nothing
 
 
 def stop(msg):
+    """Print a STOP line for the task to report, and exit with status 1."""
     print("STOP: " + msg)
     sys.exit(1)
 
 
 def when(s):
+    """An ISO 8601 time ("...Z" too) -> an aware datetime, UTC if it names no zone; STOP if it is not one."""
     try:
         t = datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except ValueError:
@@ -53,15 +84,18 @@ def when(s):
 
 
 def sha(p):
+    """The sha256 (hex) of the file at `p`."""
     with open(p, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
 
 
 def path(*parts):
+    """A path under WORK."""
     return os.path.join(WORK, *parts)
 
 
 def read_json(p):
+    """The JSON in the file at `p`; STOP if it is not JSON."""
     try:
         with open(p, encoding="utf-8") as f:
             return json.load(f)
@@ -70,6 +104,7 @@ def read_json(p):
 
 
 def load(*parts):
+    """The JSON an earlier step saved under WORK; STOP if it is not there."""
     p = path(*parts)
     if not os.path.exists(p):
         stop(f"{p} is missing: an earlier step did not run")
@@ -77,6 +112,7 @@ def load(*parts):
 
 
 def save(obj, *parts):
+    """Write `obj` as JSON under WORK, making its folder; returns the file's path."""
     p = path(*parts)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w", encoding="utf-8") as f:
@@ -96,6 +132,7 @@ def unchanged():
 
 
 def dashboard():
+    """The dashboard's address, from URL_FILE; STOP if it is missing or not an address."""
     try:
         with open(URL_FILE, encoding="utf-8") as f:
             url = f.read().strip()
@@ -107,6 +144,7 @@ def dashboard():
 
 
 def field(doc, name, n):
+    """The object `name` (source, updated) of dataset `n`'s document `doc`: {} if it has none; STOP if not an object."""
     v = doc.get(name)
     if v is None:
         return {}
@@ -118,7 +156,7 @@ def field(doc, name, n):
 def datasets(where):
     """The dataset documents that the task's list of datasets saved under WORK/<where>/datasets/, by id."""
     docs = {}
-    for n in FILES + [BUILD]:
+    for n in DATASETS:
         p = path(where, "datasets", n + ".json")
         if os.path.exists(p):
             d = read_json(p)
@@ -129,7 +167,8 @@ def datasets(where):
 
 
 def needed(docs, where):
-    missing = [n for n in FILES + [BUILD] if n not in docs]
+    """STOP unless every dataset has a saved document and the build dataset reads data/build."""
+    missing = [n for n in DATASETS if n not in docs]
     if missing:
         stop("no saved document for " + ", ".join(missing) + " under " + path(where, "datasets"))
     src = field(docs[BUILD], "source", BUILD)
@@ -155,10 +194,11 @@ def notes(man, steps):
     """What the run's last line adds for a person: held datasets, datasets not copied, and a build on main gone old."""
     held = [s["id"] + (" (its attached file is missing or wrong)" if s.get("lost") else "")
             for s in steps if s["do"] == "hold"]
-    extra = sorted(set(man.get("files") or {}) - set(FILES + [BUILD]))
+    extra = sorted(set(man.get("files") or {}) - set(DATASETS))
     now = os.environ.get("SYNC_NOW")
     now = when(now) if now else datetime.datetime.now(datetime.timezone.utc)
     hours = int((now - when(man.get("data_generated_at"))).total_seconds() // 3600)
+    # Each hourly build moves data_generated_at; 3 hours means at least two builds are missing.
     return ((f"; held {', '.join(held)}: the build has no rows for them" if held else "")
             + (f"; not copied: {', '.join(extra)}, which the manifest lists and this script does not know" if extra
                else "")
@@ -167,6 +207,7 @@ def notes(man, steps):
 
 
 def version(vers, key):
+    """The version versions.json gives document `key` (a whole number, 0 or more); STOP if it gives none."""
     v = vers.get(key)
     if not isinstance(v, int) or isinstance(v, bool) or v < 0:
         stop(f"versions.json gives no version for {key}")
@@ -174,22 +215,31 @@ def version(vers, key):
 
 
 def fetch():
+    """Mode fetch: download the build in dash/ and check it, before anything else reads it.
+
+    Starts from an empty WORK. Reads the commit main is on (git ls-remote) and
+    downloads from that commit, so every file comes from the same build. Stops
+    unless the manifest lists every dataset with non-empty totals, and each file
+    has the bytes, sha256 and row count the manifest gives, rows for every core
+    dataset and the build times, and readable times. Prints a FETCHED line.
+    """
     unchanged()
     shutil.rmtree(WORK, ignore_errors=True)  # nothing from an earlier run is reused
     os.makedirs(path("files"))
     base = os.environ.get("SYNC_BASE")
     if not base:
         try:
-            out = subprocess.run(["git", "ls-remote", f"https://github.com/{REPO}", "refs/heads/main"],
-                                 capture_output=True, text=True, timeout=60)
+            ls = subprocess.run(["git", "ls-remote", f"https://github.com/{REPO}", "refs/heads/main"],
+                                capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             stop(f"could not read the main branch of {REPO} ({e})")
-        commit = (out.stdout.split() or [""])[0]
+        commit = (ls.stdout.split() or [""])[0]
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             stop("could not read the main branch of " + REPO)
         base = f"https://raw.githubusercontent.com/{REPO}/{commit}/dash/"
 
     def get(name):
+        """The bytes of dash/<name> at the chosen commit."""
         with urllib.request.urlopen(base + name, timeout=60) as r:
             return r.read()
 
@@ -198,13 +248,13 @@ def fetch():
     except Exception as e:  # noqa: BLE001
         stop(f"no manifest at {base} ({e})")
     files = man.get("files") or {}
-    missing = [n for n in FILES + [BUILD] if n not in files]
+    missing = [n for n in DATASETS if n not in files]
     if missing:
         stop("the manifest does not list " + ", ".join(missing))
     t = man.get("totals") or {}
     if not (t.get("grants", 0) > 0 and t.get("payments", 0) > 0 and t.get("votes", 0) > 0):
         stop("the manifest's totals are empty")
-    for n in FILES + [BUILD]:
+    for n in DATASETS:
         f = files[n]
         try:
             body = get(f["file"])
@@ -226,7 +276,7 @@ def fetch():
     when(man.get("data_generated_at"))
     when(man.get("votes_generated_at"))
     save(man, "manifest.json")
-    extra = sorted(set(files) - set(FILES + [BUILD]))
+    extra = sorted(set(files) - set(DATASETS))
     if extra:
         print("NOTE the manifest also lists " + ", ".join(extra) + ", which this script does not copy")
     print(f"FETCHED {base} | data {man.get('data_generated_at')} | votes {man.get('votes_generated_at')}"
@@ -259,6 +309,17 @@ def check():
 
 
 def plan():
+    """Mode plan: decide one step for each dataset and one for data/build, save them, and print them.
+
+    A file dataset is held when the build has no rows for it (it keeps the file it
+    has); replaced when the build's file is new, or its attached file is missing,
+    unreadable or not what the dataset says (a repair); refreshed when only its
+    build time moved; else the same. data/build is set when its times differ from
+    the build's. Stops, changing nothing, when more than MAX_UNREADABLE attached
+    files could not be read back. Prints an UPLOAD call for each file to upload
+    (after a REPAIR line for a repair) and a line for every other step, then
+    NOTHING NEW when no step changes anything.
+    """
     unchanged()
     url, man, docs = dashboard(), load("manifest.json"), datasets("before")
     needed(docs, "before")
@@ -312,7 +373,8 @@ def plan():
              + (f", except {', '.join(held)}: this build has no rows for them, so no run uploads them until a build"
                 " does, and until then they count toward this limit" if held else ""))
 
-    times = {k: read_json(path("files", BUILD + ".json"))["rows"][0][k] for k in TIMES}
+    build_row = read_json(path("files", BUILD + ".json"))["rows"][0]
+    times = {k: build_row[k] for k in TIMES}
     now = build_doc("before-build")
     if now is None and vers.get("data/build") is not None:
         stop("versions.json gives data/build a version, but no data/build document was saved")
@@ -339,6 +401,15 @@ def plan():
 
 
 def writes():
+    """Mode writes: turn the plan into one batch of writes, and print it.
+
+    Each replaced dataset points at an uploaded file that was read back into new/
+    with exactly the planned bytes (by sha256), so an upload that did not land,
+    or landed wrong, stops the run before anything is written. Every write but
+    a first data/build carries the version it was planned against (if_version),
+    so a document changed since the plan is not overwritten. A file read back
+    that no dataset needs is named UNUSED; it stays attached.
+    """
     unchanged()
     url, steps = dashboard(), load("plan.json")
     found = {}  # sha256 of each file read back into new/ -> the asset ids holding it
@@ -378,6 +449,11 @@ def writes():
 
 
 def verify():
+    """Mode verify: check every write against the documents saved after the batch, and print the report.
+
+    Prints a PROBLEM line for each write not found as written, then a SUMMARY line
+    and VERIFIED, or NOT VERIFIED when any write is not confirmed.
+    """
     unchanged()
     wrote, man, steps = load("writes.json"), load("manifest.json"), load("plan.json")
     after, build = datasets("after"), build_doc("after-build")
@@ -420,5 +496,6 @@ def verify():
 
 
 if __name__ == "__main__":
+    # One mode per run, named by the first argument; no mode, or an unknown one, prints the docstring as a STOP.
     modes = {"fetch": fetch, "check": check, "plan": plan, "writes": writes, "verify": verify}
     modes.get(sys.argv[1] if len(sys.argv) > 1 else "", lambda: stop(__doc__))()
