@@ -180,6 +180,14 @@ THRESHOLD_RES = (
 NOT_VOTED_RE = re.compile(r"Not\s+voted", re.I)
 COUNTS_RE = re.compile(r"\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|")
 DURATION_RE = re.compile(r"open\s+for\s*`([^`]+)`", re.I)
+# The voter tables of a "Vote status" or "Vote closed" comment. A row is
+# "| @user | In favor | <time> |" ("| user | ..." in status comments); a binding
+# voter who has not voted yet shows as "| @user | *Pending* | |" and is skipped.
+# A closed vote no binding voter voted in has no "Binding votes" table at all.
+BINDING_RE = re.compile(r"###\s*Binding\s+votes", re.I)
+NON_BINDING_RE = re.compile(r"Non-binding\s+votes", re.I)
+VOTER_ROW_RE = re.compile(r"^\|\s*@?([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)\s*\|"
+                          r"\s*(In\s+favou?r|Against|Abstain)\s*\|", re.M | re.I)
 UNIT_SECONDS = {"w": 604800, "week": 604800, "d": 86400, "day": 86400,
                 "h": 3600, "hr": 3600, "hour": 3600, "m": 60, "min": 60, "minute": 60}
 
@@ -238,6 +246,23 @@ def parse_tally(body):
             "threshold": _first_pct(THRESHOLD_RES[:1], body), "counts": counts}
 
 
+def parse_voters(body):
+    """Who voted what, from the voter tables of a "Vote status" or "Vote closed"
+    comment: {"binding": {"favor": [...], "against": [...], "abstain": [...]},
+    "non_binding": {...the same...}}, GitHub logins in the order GitVote lists them."""
+    out = {which: {"favor": [], "against": [], "abstain": []} for which in ("binding", "non_binding")}
+    b = BINDING_RE.search(body)
+    nb = NON_BINDING_RE.search(body, b.end() if b else 0)
+    parts = (("binding", body[b.end():nb.start() if nb else len(body)] if b else ""),
+             ("non_binding", body[nb.end():] if nb else ""))
+    for which, text in parts:
+        for m in VOTER_ROW_RE.finditer(text):
+            opt = m.group(2).lower()
+            key = "favor" if opt.startswith("in") else opt
+            out[which][key].append(m.group(1))
+    return out
+
+
 def parse_event(c):
     """A GitVote comment -> one vote step, or None if it is not one."""
     body = c.get("body") or ""
@@ -254,6 +279,10 @@ def parse_event(c):
         ev["duration"] = _duration(body)
     elif ev["kind"] in ("status", "closed"):
         ev.update(parse_tally(body))
+        # The names are kept only when they add up to GitVote's own counts.
+        voters, counts = parse_voters(body), ev.get("counts")
+        ev["voters"] = (voters if counts and all(len(voters["binding"][k]) == counts[k]
+                                                  for k in ("favor", "against", "abstain")) else None)
         if ev["kind"] == "closed":
             low = body.lower()
             ev["passed"] = (False if "did not pass" in low else
@@ -263,7 +292,7 @@ def parse_event(c):
 
 def _new_vote(ev):
     return {"status": "in_progress", "favor": 0.0, "against": 0.0, "threshold": None,
-            "counts": None, "opened": None, "closed": None, "closes_by": None,
+            "counts": None, "voters": None, "opened": None, "closed": None, "closes_by": None,
             "last_at": ev["at"], "last_url": ev["url"]}
 
 
@@ -301,6 +330,7 @@ def assemble_votes(events):
                 cur[k] = ev[k]
         if ev.get("counts"):
             cur["counts"] = ev["counts"]
+            cur["voters"] = ev.get("voters")
         if kind == "closed":
             passed = ev.get("passed")
             if passed is None:
@@ -338,6 +368,7 @@ def make_record(item, votes):
         "against": v["against"],
         "threshold": v["threshold"],
         "counts": v["counts"],
+        "voters": v["voters"],   # who voted what, as GitVote lists them; None if not given
         "comment_date": _date(v["last_at"]),
         "comment_url": v["last_url"],
         "opened": v["opened"],

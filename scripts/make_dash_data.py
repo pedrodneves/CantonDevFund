@@ -22,6 +22,17 @@ def exact(x):
     return int(x) if x == int(x) else round(x, 2)
 
 
+def voter_names(w):
+    """Who cast a vote's counted votes (voters_for, ...) and who voted without a binding
+    vote (nonbinding_for, ...), as GitVote lists them: GitHub logins joined by ", ".
+    All null when GitVote has not named them, as while a vote is open."""
+    out = {}
+    for pre, part in (("voters", "binding"), ("nonbinding", "non_binding")):
+        for name, k in (("for", "favor"), ("against", "against"), ("abstain", "abstain")):
+            out[f"{pre}_{name}"] = ", ".join(w[part][k]) if w else None
+    return out
+
+
 def build(d, v):
     """Return {dataset id: rows} from the two pipeline files."""
     grants, ms_rows, pay_rows = [], [], []
@@ -109,6 +120,7 @@ def build(d, v):
             "votes_for": c["favor"] if c else None, "votes_against": c["against"] if c else None,
             "votes_abstain": c["abstain"] if c else None, "not_voted": c["not_voted"] if c else None,
             "eligible": sum(c[k] for k in ("favor", "against", "abstain", "not_voted")) if c else None,
+            **voter_names(x.get("voters")),
             "date": x.get("comment_date") or x.get("opened") or "", "comment_url": x.get("comment_url") or "",
             "opened": x.get("opened") or "", "closed": x.get("closed") or "", "closes_by": x.get("closes_by") or "",
             "round": x.get("round") or 1,
@@ -169,6 +181,11 @@ def check(d, v, out):
         n = sum(1 for r in votes if r["status"] == status)
         if n != v[key]:
             problems.append(f"{n} votes {status}, votes.json counts {v[key]}")
+    for r in votes:
+        for name, field in (("for", "votes_for"), ("against", "votes_against"), ("abstain", "votes_abstain")):
+            who = r[f"voters_{name}"]
+            if who is not None and len(who.split(", ") if who else []) != r[field]:
+                problems.append(f"{r['id']} names {who!r} for {r[field]} votes {name}")
     if sum(r["round"] for r in votes) != v["n_rounds"]:
         problems.append(f"vote rounds add up to {sum(r['round'] for r in votes)}, votes.json counts {v['n_rounds']}")
     if problems:
