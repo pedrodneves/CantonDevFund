@@ -32,9 +32,20 @@ vote on the item the record is (1 = first vote, 2 = first re-vote, ...);
 All comments are read in one pass from the repo-wide comments endpoint (about
 50 requests) instead of one request per issue or PR (about 1,340).
 
+The file, top to bottom:
+  HTTP              gh() reads one GitHub REST URL, retrying rate limits, server
+                    errors and dropped connections; gh_paged() follows its pages.
+  GitVote comments  parse_event() turns one comment into a vote step (with
+                    parse_tally() and parse_voters()); assemble_votes() turns an
+                    item's steps into its votes; make_record() turns those into
+                    the item's votes.json record.
+  Build             collect_vote_events() reads every comment, build() joins the
+                    votes to their issues and PRs, main() writes the file.
+
 Run:
-    GITHUB_TOKEN=<token> python3 build_votes.py             # writes ../votes.json
-    GITHUB_TOKEN=<token> python3 build_votes.py --limit 50  # newest 50 issues/PRs only
+    GITHUB_TOKEN=<token> python3 scripts/build_votes.py             # writes votes.json at the repo root
+    GITHUB_TOKEN=<token> python3 scripts/build_votes.py --limit 50 --out votes.test.json  # newest 50 only
+    GITHUB_TOKEN=<token> python3 scripts/build_votes.py --out votes.new.json   # as the hourly build does
 """
 
 import os
@@ -53,19 +64,30 @@ from datetime import datetime, timedelta, timezone
 REPO = "canton-foundation/canton-dev-fund"
 API = "https://api.github.com"
 
+# Passing threshold (%) for a vote none of whose comments states one. Every
+# GitVote comment on the repo so far states 51%.
 DEFAULT_THRESHOLD = 51.0
+# build() logs a note when a vote's stated share in favour and the share its
+# counts give differ by more than this many percentage points.
+NOTE_GAP = 0.6
 
 # Milestone-issue title -> parent PR + milestone number: "... #97 - Milestone 4: ...",
 # and older forms without "#" ("Token Standard V2 97 - Milestone 3") or with the
 # typo "#67 Mileston 1". "Milestones 1-5" (several at once) is left alone.
+# build_data.py reads the same titles with its own patterns and corrections, so
+# a record's "pr" here can differ from the grant data.json gives the issue.
 TITLE_RE = re.compile(r"(?<![\w.])#?(\d+)\s*[-–—]?\s*Mileston(?:e)?\s*(\d+)", re.I)
 
 
 def log(msg):
+    """Print a progress line to stderr."""
     sys.stderr.write(msg + "\n")
 
 
 # ---- HTTP -------------------------------------------------------------------
+# build_data.py has its own, simpler GitHub helpers (_request, gh, gh_paged):
+# 3 tries, HTTP errors only, page-number paging. These also retry dropped
+# connections and follow GitHub's Link headers.
 
 ATTEMPTS = 5                          # tries per request
 RETRY_HTTP = {500, 502, 503, 504}     # GitHub server errors worth retrying
@@ -78,7 +100,11 @@ def _backoff(attempt):
 
 
 def _rate_limit_wait(headers):
-    """Seconds GitHub asks us to wait after a rate-limit response (max 2 min)."""
+    """Seconds GitHub asks us to wait after a rate-limit response (max 2 min).
+
+    Retry-After (a secondary limit) wins; else X-RateLimit-Reset when no
+    requests remain (the primary limit); else a minute, as GitHub advises.
+    """
     retry_after = (headers.get("Retry-After") or "").strip()
     if retry_after.isdigit():
         return min(int(retry_after) + 1, 120)
@@ -91,10 +117,12 @@ def _rate_limit_wait(headers):
 def gh(path, params=None):
     """GET a GitHub API path (or a full api.github.com URL) -> (json, headers).
 
-    Retries, with backoff, up to ATTEMPTS times: rate limits (403/429 that
-    GitHub marks as such), server errors (500/502/503/504) and dropped
-    connections (RemoteDisconnected, resets, timeouts, truncated bodies).
-    Any other HTTP error is raised at once.
+    `params` are added to the query string. Sends GITHUB_TOKEN when it is set.
+    Tries up to ATTEMPTS times in all, waiting between tries: rate limits
+    (a 429, or a 403 that GitHub marks as one), server errors
+    (500/502/503/504) and dropped connections (RemoteDisconnected, resets,
+    timeouts, truncated bodies). Any other HTTP error, such as a plain 403 or
+    a 404, is raised at once; so is the error of the last try.
     """
     url = path if path.startswith("https://") else API + path
     if params:
@@ -141,7 +169,12 @@ def gh(path, params=None):
 
 
 def gh_paged(path, params=None, cap=None):
-    """Yield every item of a paged list endpoint, following Link: rel="next"."""
+    """Yield every item of a paged list endpoint, following Link: rel="next".
+
+    Asks for 100 items a page unless `params` says otherwise, and stops after
+    `cap` items when one is given. A next link that leaves api.github.com is
+    refused, so the token is never sent anywhere else.
+    """
     params = dict(params or {})
     params.setdefault("per_page", 100)
     url, seen = path, 0
@@ -163,7 +196,10 @@ def gh_paged(path, params=None, cap=None):
 
 # ---- GitVote comments -------------------------------------------------------
 
+# The heading that starts every GitVote comment, and which step it is.
 HEAD_RE = re.compile(r"\s*##\s*Vote\s+(created|status|closed|cancelled)\b", re.I)
+# Each tuple holds the wordings of one figure, new form first: _first_pct()
+# takes the first that matches.
 FAVOR_RES = (
     re.compile(r"In\s+favou?r:\s*`?\s*([\d.]+)\s*%", re.I),          # new form
     re.compile(r"`?([\d.]+)\s*%`?\s+of\s+the\s+users\s+with\s+binding\s+votes?\s+"
@@ -173,10 +209,11 @@ AGAINST_RES = (
     re.compile(r"Against:\s*`?\s*([\d.]+)\s*%", re.I),
     re.compile(r"`?([\d.]+)\s*%`?\s+(?:are|were)\s+against", re.I),
 )
-THRESHOLD_RES = (
-    re.compile(r"passing\s+threshold:?\s*`?\s*([\d.]+)\s*%", re.I),   # status / closed
-    re.compile(r"pass\s+if\s+at\s+least\s*`?\s*([\d.]+)\s*%", re.I),  # created
-)
+# The threshold is worded one way in a tally and another in "Vote created".
+TALLY_THRESHOLD_RES = (re.compile(r"passing\s+threshold:?\s*`?\s*([\d.]+)\s*%", re.I),)  # status / closed
+CREATED_THRESHOLD_RES = (re.compile(r"pass\s+if\s+at\s+least\s*`?\s*([\d.]+)\s*%", re.I),)  # created
+# The counts table: a header row ending in "Not voted", then one row of four
+# numbers (in favour, against, abstain, not voted).
 NOT_VOTED_RE = re.compile(r"Not\s+voted", re.I)
 COUNTS_RE = re.compile(r"\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|")
 DURATION_RE = re.compile(r"open\s+for\s*`([^`]+)`", re.I)
@@ -188,11 +225,14 @@ BINDING_RE = re.compile(r"###\s*Binding\s+votes", re.I)
 NON_BINDING_RE = re.compile(r"Non-binding\s+votes", re.I)
 VOTER_ROW_RE = re.compile(r"^\|\s*@?([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)\s*\|"
                           r"\s*(In\s+favou?r|Against|Abstain)\s*\|", re.M | re.I)
+# Units a vote length can be given in ("21days", "1w", "36h"), in seconds; a
+# plural is looked up without its "s".
 UNIT_SECONDS = {"w": 604800, "week": 604800, "d": 86400, "day": 86400,
                 "h": 3600, "hr": 3600, "hour": 3600, "m": 60, "min": 60, "minute": 60}
 
 
 def _first_pct(regexes, text):
+    """The percentage the first matching regex finds in `text`, as a float; None if none matches."""
     for rx in regexes:
         m = rx.search(text)
         if m:
@@ -204,7 +244,8 @@ def _first_pct(regexes, text):
 
 
 def _duration(body):
-    """The vote length stated in a "Vote created" comment ("open for `21days`")."""
+    """The vote length stated in a "Vote created" comment ("open for `21days`"), as a
+    timedelta; None if there is none or it uses a unit not in UNIT_SECONDS."""
     m = DURATION_RE.search(body)
     if not m:
         return None
@@ -218,15 +259,19 @@ def _duration(body):
 
 
 def _parse_ts(ts):
+    """A GitHub timestamp ("2026-12-08T15:30:00Z") -> a UTC datetime."""
     return datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
 
 
 def _date(ts):
+    """The date ("2026-12-08") of a GitHub timestamp; None for an empty one."""
     return (ts or "")[:10] or None
 
 
 def parse_tally(body):
-    """Tally of a "Vote status" or "Vote closed" comment, in either format."""
+    """Tally of a "Vote status" or "Vote closed" comment, in either format:
+    {"favor": %, "against": %, "threshold": %, "counts": {"favor", "against",
+    "abstain", "not_voted"} or None}. A figure the comment does not give is None."""
     counts = None
     nv = NOT_VOTED_RE.search(body)
     if nv:
@@ -243,19 +288,20 @@ def parse_tally(body):
     if against is None and total:
         against = round(100.0 * counts["against"] / total, 2)
     return {"favor": favor, "against": against,
-            "threshold": _first_pct(THRESHOLD_RES[:1], body), "counts": counts}
+            "threshold": _first_pct(TALLY_THRESHOLD_RES, body), "counts": counts}
 
 
 def parse_voters(body):
     """Who voted what, from the voter tables of a "Vote status" or "Vote closed"
     comment: {"binding": {"favor": [...], "against": [...], "abstain": [...]},
-    "non_binding": {...the same...}}, GitHub logins in the order GitVote lists them."""
+    "non_binding": {...the same...}}, GitHub logins in the order GitVote lists them.
+    The binding table runs from its heading to the non-binding heading (or the end)."""
     out = {which: {"favor": [], "against": [], "abstain": []} for which in ("binding", "non_binding")}
     b = BINDING_RE.search(body)
     nb = NON_BINDING_RE.search(body, b.end() if b else 0)
-    parts = (("binding", body[b.end():nb.start() if nb else len(body)] if b else ""),
-             ("non_binding", body[nb.end():] if nb else ""))
-    for which, text in parts:
+    binding = body[b.end():nb.start() if nb else len(body)] if b else ""
+    non_binding = body[nb.end():] if nb else ""
+    for which, text in (("binding", binding), ("non_binding", non_binding)):
         for m in VOTER_ROW_RE.finditer(text):
             opt = m.group(2).lower()
             key = "favor" if opt.startswith("in") else opt
@@ -264,7 +310,14 @@ def parse_voters(body):
 
 
 def parse_event(c):
-    """A GitVote comment -> one vote step, or None if it is not one."""
+    """A GitVote comment -> one vote step, or None if it is not one.
+
+    `c` is a comment from the GitHub API. Only a bot's comment counts, so a
+    person quoting a GitVote comment is not a vote. A step is {"kind", "at",
+    "id", "url"} plus, for "created", the threshold and duration it states;
+    for "status" and "closed", the tally (parse_tally) and the voters'
+    names; and for "closed", "passed" (None when the wording is not found).
+    """
     body = c.get("body") or ""
     m = HEAD_RE.match(body)
     if not m:
@@ -275,7 +328,7 @@ def parse_event(c):
     ev = {"kind": m.group(1).lower(), "at": c.get("created_at") or "",
           "id": c.get("id") or 0, "url": c.get("html_url")}
     if ev["kind"] == "created":
-        ev["threshold"] = _first_pct(THRESHOLD_RES[1:], body)
+        ev["threshold"] = _first_pct(CREATED_THRESHOLD_RES, body)
         ev["duration"] = _duration(body)
     elif ev["kind"] in ("status", "closed"):
         ev.update(parse_tally(body))
@@ -291,6 +344,7 @@ def parse_event(c):
 
 
 def _new_vote(ev):
+    """A vote begun by step `ev`: in progress, no tally yet (0% for and against)."""
     return {"status": "in_progress", "favor": 0.0, "against": 0.0, "threshold": None,
             "counts": None, "voters": None, "opened": None, "closed": None, "closes_by": None,
             "last_at": ev["at"], "last_url": ev["url"]}
@@ -302,6 +356,11 @@ def assemble_votes(events):
     "Vote created" opens a vote, "Vote status" updates its tally, "Vote
     closed" gives its result and "Vote cancelled" drops it, as GitVote does.
     A status or result whose "Vote created" comment is missing still counts.
+    Each vote is a _new_vote() dict filled in from its steps. Its status is
+    "in_progress" (only ever the latest vote), "passed", "failed", or
+    "unknown" for a vote followed by a new "Vote created" before any result.
+    A vote with no stated threshold gets DEFAULT_THRESHOLD. An empty list
+    means every vote was cancelled.
     """
     votes, cur = [], None
     for ev in events:
@@ -349,7 +408,13 @@ def assemble_votes(events):
 
 
 def make_record(item, votes):
-    """votes.json record for one issue/PR: its latest vote, plus earlier results."""
+    """votes.json record for one issue/PR: its latest vote, plus earlier results.
+
+    `item` is the issue or PR from the GitHub API; `votes` is its votes from
+    assemble_votes(), oldest first. "kind" is "proposal" for a PR, "milestone"
+    for an issue whose title TITLE_RE reads, else "issue". "round" counts the
+    item's votes; "earlier" holds the results of all but the latest.
+    """
     v = votes[-1]
     num = item["number"]
     title = item.get("title") or ""
@@ -384,7 +449,14 @@ def make_record(item, votes):
 
 
 def collect_vote_events():
-    """Every GitVote vote step in the repo, grouped by issue/PR number, oldest first."""
+    """Every GitVote vote step in the repo: {issue/PR number: [steps, oldest first]}.
+
+    Reads every issue and PR comment from the repo-wide listing; a comment the
+    listing returns twice is counted once. A comment's issue_url ends in its
+    issue or PR number (a PR is an issue to this endpoint). Steps are put in
+    order by time, then comment id. build_data.py reads the same listing again
+    for its payment links.
+    """
     by_item, seen, n = {}, set(), 0
     for c in gh_paged(f"/repos/{REPO}/issues/comments"):
         n += 1
@@ -405,7 +477,11 @@ def collect_vote_events():
 
 
 def fetch_item(num):
-    """One issue/PR missing from the listing; None if it is gone."""
+    """Fetch one issue/PR that has votes but is missing from the issues listing.
+
+    Returns the API's issue, or None if GitHub says it is gone (404 or 410);
+    any other error is raised.
+    """
     try:
         return gh(f"/repos/{REPO}/issues/{num}")[0]
     except urllib.error.HTTPError as e:
@@ -416,6 +492,14 @@ def fetch_item(num):
 
 
 def build(limit=None):
+    """Read every GitVote vote in the repo and return the votes.json payload.
+
+    One record per issue or PR with a vote (make_record), in-progress votes
+    first, then passed, then failed, the newest first within each, with
+    counts by status. With `limit`, only the
+    newest `limit` issues/PRs are listed and votes on older ones are left out
+    (every comment is still read).
+    """
     log("Reading every comment for GitVote votes...")
     events = collect_vote_events()
 
@@ -424,7 +508,7 @@ def build(limit=None):
     items = {it["number"]: it for it in
              gh_paged(f"/repos/{REPO}/issues", {"state": "all"}, cap=limit)}
 
-    votes, n_rounds = [], 0
+    records, n_rounds = [], 0
     for num in sorted(events):
         item = items.get(num)
         if item is None:
@@ -438,34 +522,36 @@ def build(limit=None):
             continue   # its only votes were cancelled
         n_rounds += len(rounds)
         rec = make_record(item, rounds)
+        # A sanity note only: the stated share is kept either way.
         c = rec["counts"]
         if c and sum(c.values()):
             share = 100.0 * c["favor"] / sum(c.values())
-            if abs(share - rec["favor"]) > 0.6:
+            if abs(share - rec["favor"]) > NOTE_GAP:
                 log(f"  note: #{num} says {rec['favor']}% in favour but its counts give {share:.2f}%")
-        votes.append(rec)
+        records.append(rec)
 
     # Sort: in-progress first (most relevant), then by number desc.
-    order = {"in_progress": 0, "passed": 1, "failed": 2}
-    votes.sort(key=lambda x: (order.get(x["status"], 3), -x["number"]))
+    status_order = {"in_progress": 0, "passed": 1, "failed": 2}
+    records.sort(key=lambda x: (status_order.get(x["status"], 3), -x["number"]))
 
-    counts = {"in_progress": 0, "passed": 0, "failed": 0}
-    for v in votes:
-        counts[v["status"]] = counts.get(v["status"], 0) + 1
+    n_by_status = {"in_progress": 0, "passed": 0, "failed": 0}
+    for r in records:
+        n_by_status[r["status"]] = n_by_status.get(r["status"], 0) + 1
 
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": f"https://github.com/{REPO}",
-        "n_votes": len(votes),                 # issues/PRs with a vote: one record each
-        "n_in_progress": counts["in_progress"],
-        "n_passed": counts["passed"],
-        "n_failed": counts["failed"],
+        "n_votes": len(records),               # issues/PRs with a vote: one record each
+        "n_in_progress": n_by_status["in_progress"],
+        "n_passed": n_by_status["passed"],
+        "n_failed": n_by_status["failed"],
         "n_rounds": n_rounds,                  # every vote held, re-votes included
-        "votes": votes,
+        "votes": records,
     }
 
 
 def main():
+    """Command line: build the votes and write them as compact JSON to --out."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None,
                     help="only the newest N issues/PRs (quick check)")

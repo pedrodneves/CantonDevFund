@@ -1,3 +1,12 @@
+# The hourly data build behind the public dashboard. Three jobs:
+#   wait   (runs queued by the chain only) holds the run until about an hour has passed
+#   build  rebuilds data.json (scripts/build_data.py), votes.json (scripts/build_votes.py)
+#          and the dashboard's files in dash/ (scripts/make_dash_data.py), checks them,
+#          and commits what changed to the branch; GitHub Pages serves them from main
+#   next   (main only) queues the next run, so each run starts the next one an hour
+#          later (the chain)
+# A separate scheduled task copies each dash/ build from main into the second copy of
+# the dashboard (scripts/dash_sync.py); nothing here calls it.
 name: Update Dev Fund data
 
 on:
@@ -23,6 +32,8 @@ jobs:
   # keep that timer, and must not be deleted or renamed, even though each wait
   # adds an entry to the repository's Deployments list. To stop the hourly
   # builds, disable this workflow: cancelling a waiting run does not stop them.
+  # A scheduled run, or one started with the Run workflow button, skips this job and
+  # builds at once.
   wait:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.after_an_hour }}
     runs-on: ubuntu-latest
@@ -30,10 +41,14 @@ jobs:
     steps:
       - name: Wait out the hour
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}   # for gh run view
         run: |
           # The environment's timer has normally used up the hour already. If it
-          # did not hold this run, wait here, so builds never come more than hourly.
+          # did not hold this run, wait here until 50 minutes (3000 s) after the run
+          # was queued. The run before queued it once its build had finished, so
+          # chained builds stay at least 50 minutes apart even without the timer
+          # (a cron or manual run skips this job and can build sooner; the
+          # concurrency group below only makes builds take turns).
           created=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json createdAt --jq .createdAt 2>/dev/null || true)
           if [ -n "$created" ]; then
             left=$(( $(date -u -d "$created" +%s) + 3000 - $(date -u +%s) ))
@@ -46,10 +61,14 @@ jobs:
           fi
           echo "An hour has passed since the last build."
 
+  # Runs after the wait, or at once when the wait was skipped; not when the wait
+  # failed or the run was cancelled.
   build:
     needs: wait
     if: ${{ !cancelled() && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
+    # One build at a time, so two builds never push at once: a build that comes
+    # while another runs waits for it (GitHub keeps only the newest one waiting).
     concurrency:
       group: update-data
       cancel-in-progress: false
@@ -60,6 +79,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+      # The scripts use only Python's standard library: nothing to install.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -77,6 +97,7 @@ jobs:
           python3 scripts/build_data.py --out data.new.json
           echo "--- data.json summary ---"
           python3 - <<'PY'
+          # A few headline figures, for the run's log.
           import json
           d = json.load(open("data.new.json"))
           print("generated_at:", d.get("generated_at"))
@@ -86,6 +107,8 @@ jobs:
           print("n_tx:", d.get("n_tx"))
           PY
 
+      # Refuse data that looks broken: the step fails, so nothing is committed and
+      # data.json, votes.json and dash/ keep their last good files.
       - name: Validate data.json
         run: |
           set -euo pipefail
@@ -141,6 +164,7 @@ jobs:
           python3 scripts/build_votes.py --out votes.new.json
           echo "--- votes.json summary ---"
           python3 - <<'PY'
+          # The counts, for the run's log.
           import json
           d = json.load(open("votes.new.json"))
           print("generated_at:", d.get("generated_at"))
@@ -158,6 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          # Refuse votes that look broken; the commit step then keeps the last good votes.json.
           import json, os, sys
           def fail(msg):
               print(f"::error::votes.json: {msg} - keeping the last good votes.json"); sys.exit(1)
@@ -191,6 +216,7 @@ jobs:
       # ---- Commit data.json, and votes.json when both votes steps passed ----
       - name: Commit if changed
         env:
+          # "true" or "false". VOTES_BUILD and VOTES_VALIDATE are only quoted in messages.
           VOTES_OK: ${{ steps.votes_build.outcome == 'success' && steps.votes_validate.outcome == 'success' }}
           VOTES_BUILD: ${{ steps.votes_build.outcome }}
           VOTES_VALIDATE: ${{ steps.votes_validate.outcome }}
@@ -283,6 +309,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # No -e of our own: every gh call below is tested in an "if", so a failure is
+          # retried rather than ending the step. (GitHub's default shell adds -e anyway.)
           set -uo pipefail
           # One chain at a time, and the newest run carries it on: skip queuing when another
           # run on this branch is already waiting to build, or is newer than this one and not

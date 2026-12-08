@@ -1,1 +1,134 @@
 # CantonDevFund
+
+The public dashboard of the Canton Development Fund, served by GitHub Pages at
+<https://pedrodneves.github.io/CantonDevFund/>. It shows what the fund has committed and paid,
+and how its proposals, milestones and votes stand. The figures are rebuilt every hour from public
+GitHub data, GitVote's vote comments and the Lighthouse payment feed.
+
+## What the page shows
+
+- Headline figures: CC committed, paid on-chain and still to pay; grants and teams; milestones
+  waiting on a vote or a payment; proposals funded; median days to approval; on-chain payments.
+- Where the committed money is, committed and paid over time, and paid by month.
+- Milestones by status, what happens to proposals (submitted, open, approved, closed) and how
+  long approval takes.
+- Teams by committed CC and teams funded over time.
+- The milestones waiting on the fund, the latest payments and the coverage of the RFPs.
+- A per-grant ledger and every proposal and milestone vote, both searchable.
+- How the numbers are worked out, at the foot of the page.
+
+## How the data flows
+
+```
+canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain payments)
+  proposals, milestone issues, pull requests,                 |
+  GitVote comments                                            |
+        |                                                     |
+        +--> scripts/build_data.py  --> data.json  <----------+
+        +--> scripts/build_votes.py --> votes.json
+                         |
+                         v
+        scripts/make_dash_data.py --> dash/<id>.json + dash/manifest.json
+                         |
+                         v
+        GitHub Pages: index.html --> site/runtime.js --> site/dashboard.html + site/dashboard.js
+```
+
+1. **Hourly build.** `.github/workflows/update-data.yml` runs every hour. Each run queues the
+   next one, which waits out the `hourly` environment's 55-minute timer; a cron schedule restarts
+   the chain if it ever stops, and "Run workflow" builds at once.
+2. **data.json.** `build_data.py` reads the approved grants, milestones, proposals and RFPs from
+   GitHub and the payments from Lighthouse. The workflow refuses to commit a file with no grants,
+   no Lighthouse source, nothing committed, or a fall of more than 20% in grants, committed or
+   paid; the last good file then stays.
+3. **votes.json.** `build_votes.py` keeps the latest GitVote vote on every proposal and milestone.
+   If it fails, or its checks fail, the last good votes.json stays and data.json still updates.
+4. **dash/.** `make_dash_data.py` turns the two files into one row file per dataset and a
+   manifest with each file's size, sha256 and row count. It refuses to write files that disagree
+   with the pipeline's own totals; the last files then stay.
+5. **Commit.** The run commits whatever changed and pushes it to `main`, which GitHub Pages serves.
+6. **The page.** `index.html` loads d3 and `site/runtime.js`. The runtime fetches the dashboard
+   (`site/dashboard.html` and `site/dashboard.js`) and the data in `dash/`. It uses a data file
+   only if its size, sha256 and row count match the manifest, so the figures on screen always come
+   from one build. It looks for a newer build every 10 minutes and redraws only what changed.
+
+## What is where
+
+| Path | What it is |
+| --- | --- |
+| `index.html` | The page GitHub Pages serves: security policy, loading note, skip links, status line. |
+| `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
+| `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
+| `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
+| `Canton-Foundation-Logo-Light.svg` | The logo shown on the dashboard. |
+| `data.json` | Grants, milestones, payments, proposals and RFPs, from `build_data.py`. |
+| `votes.json` | One record per proposal or milestone vote, from `build_votes.py`. |
+| `dash/` | The files the page reads: `manifest.json` and one `<id>.json` per dataset, from `make_dash_data.py`. |
+| `scripts/build_data.py` | Builds `data.json`. Its opening comment sets out the sources and counting rules. |
+| `scripts/build_votes.py` | Builds `votes.json`. Its opening comment explains how GitVote comments are read. |
+| `scripts/make_dash_data.py` | Builds `dash/` from `data.json` and `votes.json`. |
+| `scripts/dash_sync.py` | Used by a separate scheduled job to copy each build into a second hosted copy of the dashboard. |
+| `.github/workflows/update-data.yml` | The hourly build described above. |
+| `workbook.json` | An early snapshot of the figures (August 2026). Nothing reads or updates it. |
+
+## Running the scripts locally
+
+The scripts need Python 3 (the workflow uses 3.12) and nothing outside the standard library.
+They read their keys from environment variables:
+
+- `GITHUB_TOKEN`: a GitHub token. Reading public repositories is enough.
+- `LIGHTHOUSE_API_KEY`: the Lighthouse API key, for the payments. Without it, pass
+  `--payments-cache data.json` to reuse the payments of the committed `data.json`.
+
+Never commit a key. If you keep them in a file, use `.env.local`: git ignores every `.env*` file except `.env.example`.
+The scripts do not read it themselves, so load it into your shell first
+(`set -a; . ./.env.local; set +a`).
+
+Without `--out`, the scripts overwrite the committed `data.json` and `votes.json`, so write
+somewhere else when trying things out:
+
+```sh
+python3 scripts/build_data.py --payments-cache data.json --out /tmp/data.json
+# or, with LIGHTHOUSE_API_KEY set:  python3 scripts/build_data.py --out /tmp/data.json
+python3 scripts/build_votes.py --out /tmp/votes.json
+python3 scripts/make_dash_data.py /tmp/data.json /tmp/votes.json /tmp/dash
+```
+
+To look at the page, serve the repository folder over HTTP (the runtime fetches its files, so
+opening `index.html` from disk does not work) and open <http://localhost:8000/>:
+
+```sh
+python3 -m http.server 8000
+```
+
+## Rules for changes
+
+- **`data.json`, `votes.json` and `dash/` are written by the hourly job, not by hand.** Change the
+  scripts instead; the next run overwrites any hand edit, and a `dash/` file that no longer
+  matches its manifest is not shown.
+- **The runtime and the page must work with each other's previous version.** Browsers may keep
+  `site/runtime.js` for up to 10 minutes after a deploy, while the page and its script are always
+  fetched fresh. So a runtime change must keep working with the previous page, and a page change
+  that needs a newer runtime must go out at least 10 minutes after that runtime.
+- **`site/dashboard.html` and `site/dashboard.js` are also used by a second hosted copy of the
+  dashboard, so keep them self-contained.** They reach their host only through the `dash` object
+  (`calc`, `data`, `draw`, `onData`) and d3, and must not depend on anything that exists only in
+  this repository.
+- **The dataset ids are listed three times:** `DATASETS` in `scripts/make_dash_data.py`, `IDS` in
+  `site/runtime.js` and `FILES` in `scripts/dash_sync.py`. A new dataset needs all three.
+- **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the
+  chain. The `hourly` environment must keep its timer and must not be deleted or renamed.
+
+## Where the data comes from
+
+- **Grants, milestones, proposals and RFPs:** the
+  [canton-foundation/canton-dev-fund](https://github.com/canton-foundation/canton-dev-fund)
+  repository on GitHub: its proposal files, the pull requests that add them, one issue per
+  milestone, and the RFP list in its strategic roadmap.
+- **Votes:** GitVote's comments on the proposal pull requests and milestone issues of that
+  repository.
+- **Payments:** the Lighthouse feed of the fund's on-chain payments (coupons), which needs an API
+  key.
+
+The counting rules (what counts as committed, paid or waiting) are set out at the top of
+`scripts/build_data.py` and at the foot of the dashboard.
