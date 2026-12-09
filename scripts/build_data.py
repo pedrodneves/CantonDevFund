@@ -1031,7 +1031,11 @@ def parse_milestone_title(title, body, resolve, year="", parent_grant=None):
         return None
     for text, pr in TITLE_GRANT_FIXES.items():
         if text.lower() in title.lower():
-            return pr, int(n.group(1)), month
+            if resolve(pr):
+                return resolve(pr), int(n.group(1)), month
+            # The fix names a PR that is not (or no longer) an approved grant: say so, and
+            # carry on with the body link and the parent as for any other issue.
+            log(f"  ! TITLE_GRANT_FIXES sends {title[:60]!r} to PR #{pr}, which is not an approved grant")
     b = BODY_PR_RE.search(body or "")  # "Proposal: https://github.com/.../pull/444"
     if b and resolve(int(b.group(1))):
         return resolve(int(b.group(1))), int(n.group(1)), month

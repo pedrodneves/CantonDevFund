@@ -54,6 +54,41 @@ def voter_names(w):
     return out
 
 
+def milestone_issues(ms_rows):
+    """Milestone issue number -> {(grant PR, milestone number)}, from the milestone rows.
+
+    data.json places a milestone issue by fuller rules than a vote's title alone: it
+    corrects titles that name the wrong proposal (TITLE_GRANT_FIXES in build_data.py),
+    follows a renamed proposal to its grant, and knows monthly milestones, whose titles
+    carry no milestone number. A set, so an issue placed under two grants shows as such.
+    """
+    out = {}
+    for m in ms_rows:
+        if m["issue"] is not None:
+            out.setdefault(m["issue"], set()).add((m["grant_pr"], m["n"]))
+    return out
+
+
+def vote_place(x, ms_of_issue):
+    """A votes.json record -> (kind, pr, milestone) for its dashboard row.
+
+    A vote on an issue that data.json places under exactly one grant takes its grant
+    and milestone number from there (keeping the title's number when data.json has
+    none), and counts as a milestone vote. Anything else keeps what build_votes.py
+    read from the title. Each change is noted on stderr.
+    """
+    kind, pr, milestone = x["kind"], x.get("pr"), x.get("milestone")
+    places = ms_of_issue.get(x["number"]) if kind != "proposal" else None
+    if not places or len(places) != 1:
+        return kind, pr, milestone
+    (grant_pr, n), = places
+    placed = ("milestone", grant_pr, n if n is not None else milestone)
+    if placed != (kind, pr, milestone):
+        sys.stderr.write(f"note: vote on issue #{x['number']} is a milestone of PR #{grant_pr} "
+                         f"(its title gives {kind}, PR {pr}, milestone {milestone})\n")
+    return placed
+
+
 def build(d, v):
     """Return {dataset id: rows} from the two pipeline files.
 
@@ -134,12 +169,14 @@ def build(d, v):
 
     # One row per proposal, milestone or issue put to a GitVote vote: its latest vote.
     labels = {"in_progress": "in progress", "passed": "passed", "failed": "did not pass"}
+    ms_of_issue = milestone_issues(ms_rows)
     votes = []
     for x in v["votes"]:
         c = x.get("counts")
+        kind, pr, milestone = vote_place(x, ms_of_issue)
         votes.append({
-            "id": f'v{x["number"]}', "kind": x["kind"], "title": x["title"], "number": x["number"],
-            "url": x["url"], "pr": x.get("pr"), "milestone": x.get("milestone"),
+            "id": f'v{x["number"]}', "kind": kind, "title": x["title"], "number": x["number"],
+            "url": x["url"], "pr": pr, "milestone": milestone,
             "status": x["status"],
             "favor_pct": x["favor"], "against_pct": x["against"], "threshold_pct": x["threshold"],
             # GitVote posts no tally while a vote is open, so the counts can be missing.
@@ -251,6 +288,8 @@ def main():
         BUILT_BY,
         {"label": "Votes from", "value": v["source"]},
         {"label": "Input", "value": "votes.json, built by scripts/build_votes.py in the CantonDevFund repository"},
+        {"label": "Grant of a milestone vote", "value": "taken from data.json's milestones where they place the "
+                                                         "issue, else read from the issue's title"},
     ]
     build_meta = [
         BUILT_BY,
