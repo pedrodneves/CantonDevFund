@@ -63,6 +63,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
 | `Canton-Foundation-Logo-Light.svg` | The logo on the dark theme (light lines). |
 | `Canton-Foundation-Logo-Dark.svg` | The logo on the light theme and in print (dark lines). |
+| `favicon.png` | The Canton Foundation "CF" icon shown in the browser tab. |
 | `data.json` | Grants, milestones, payments, proposals and RFPs, from `build_data.py`. |
 | `votes.json` | One record per proposal or milestone vote, from `build_votes.py`. |
 | `dash/` | The files the page reads: `manifest.json` and one `<id>.json` per dataset, from `make_dash_data.py`. |
