@@ -47,7 +47,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
    manifest with each file's size, sha256 and row count. It refuses to write files that disagree
    with the pipeline's own totals; the last files then stay.
 5. **Commit.** The run commits whatever changed and pushes it to `main`, which GitHub Pages serves.
-6. **The page.** `index.html` loads d3 and `site/runtime.js`. The runtime fetches the dashboard
+6. **The page.** `index.html` loads `site/theme.js`, d3 and `site/runtime.js`. The runtime fetches the dashboard
    (`site/dashboard.html` and `site/dashboard.js`) and the data in `dash/`. It uses a data file
    only if its size, sha256 and row count match the manifest, so the figures on screen always come
    from one build. It looks for a newer build every 10 minutes and redraws only what changed.
@@ -57,6 +57,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | Path | What it is |
 | --- | --- |
 | `index.html` | The page GitHub Pages serves: security policy, loading note, skip links, status line. |
+| `site/theme.js` | Applies the reader's colour theme before the page first paints: dark, the site's look, unless they picked light with the switch in the header. |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |

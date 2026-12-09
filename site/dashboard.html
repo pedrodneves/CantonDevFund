@@ -34,7 +34,7 @@
 .cdf-subtitle b, .cdf-bigbar-foot b, .cdf-l b, .cdf-note b, .cdf-foot-note b, .cdf-sharelegend b, .cdf-legend b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* Header */
-.cdf-header { margin-bottom: 22px; }
+.cdf-header { position: relative; margin-bottom: 22px; }
 /* Brand cluster, as on the site: Foundation logo · divider · title. */
 .cdf-brand { display: flex; align-items: center; gap: 20px; }
 .cdf-logo { display: block; height: 44px; width: auto; flex-shrink: 0; }
@@ -44,6 +44,13 @@
 .cdf-subtitle { margin: 8px 0 0; color: var(--muted); max-width: 780px; line-height: 1.5; font-size: 15px; }
 .cdf-source-pill { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--green); color: var(--green); border-radius: 999px; padding: 7px 12px; font-size: 12.5px; margin-top: 12px; }
 .cdf-source-pill a { color: var(--green); text-decoration: underline; }
+/* The colour theme switch, top right: dark (the site's look) or light; the pressed one is the theme shown. */
+.cdf-theme { position: absolute; top: 0; right: 0; display: flex; gap: 2px; padding: 2px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 999px; }
+.cdf-theme button { display: flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; background: transparent; border: 0; border-radius: 999px; color: var(--slate); cursor: pointer; }
+.cdf-theme button:hover { color: var(--text); }
+.cdf-theme button[aria-pressed="true"] { background: var(--purple); color: #ffffff; cursor: default; }
+.cdf-theme button:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 1px; }
+.cdf-theme svg { display: block; width: 15px; height: 15px; }
 
 /* Headline: committed vs paid */
 .cdf-headline { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-bottom: 18px; }
@@ -280,6 +287,26 @@
 @media (max-width: 640px) {
   .cdf { padding: 20px 14px 28px; }
 }
+/* Light theme, picked with the switch in the header: the root element then has data-cdf-theme="light" (set by
+   dashboard.js, and by site/theme.js before the page first paints). The site's hues on white, as for print, with
+   the chart fills darkened until they read on white. Screen only: printing keeps its own palette, below. */
+@media screen {
+  :root[data-cdf-theme="light"] .cdf {
+    --bg: #f7f5fc; --panel: #ffffff; --panel2: #f6f3fd; --raised: #ffffff; --text: #10091f; --muted: #4b4366; --slate: #5f5679;
+    --purple-soft: #5b2fd6; --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #b23b3b;
+    --border: #b9a7e8; --border-soft: #d9cff0; --grid: #ece6f8; --axis: #c9bce9;
+    --c-paid: #09a757; --c-approved: #4393cf; --c-vote: #996a02; --c-failed: #9a2930;
+    color-scheme: light;
+    background:
+      radial-gradient(circle at top left, rgba(124, 77, 255, 0.12), transparent 35%),
+      linear-gradient(180deg, var(--bg) 0%, #f1edf9 100%);
+  }
+  [data-cdf-theme="light"] .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
+  [data-cdf-theme="light"] .cdf-seg-vote, [data-cdf-theme="light"] .cdf-seg-failed { color: #ffffff; }
+  [data-cdf-theme="light"] .cdf-tip { box-shadow: 0 10px 30px rgba(16, 9, 31, 0.16); }
+  [data-cdf-theme="light"] .cdf-input::placeholder { color: #736a8e; }
+  [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%234b4366' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+}
 /* Print: dark ink on white paper, every table at full length, the definitions open. */
 @media print {
   .cdf {
@@ -296,7 +323,7 @@
   .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; overflow: visible; }
   .cdf-table-wrap { overflow: visible; }
   .cdf-ltable thead th { position: static; }
-  .cdf-btn, #ledger-sort { display: none; }
+  .cdf-btn, #ledger-sort, .cdf-theme { display: none; }
   /* A vote filter prints only when it narrows the list. */
   .cdf-select:has(option[value="all"]:checked) { display: none; }
   .cdf-input:placeholder-shown { display: none; }
@@ -321,6 +348,11 @@
     <div class="cdf-source-pill">From GitHub &amp; on-chain payments · <a href="https://github.com/canton-foundation/canton-dev-fund" target="_blank" rel="noopener">canton-dev-fund repository</a></div>
     <p class="cdf-asof">Figures as of <b class="dash-skeleton" data-draw="asof" data-source="build" data-field="data_built_at">—</b></p>
     </div>
+    </div>
+    <!-- Colour theme: dark, the site's own look, or light. dashboard.js runs the switch and keeps the choice in this browser. -->
+    <div class="cdf-theme" role="group" aria-label="Colour theme">
+      <button type="button" value="dark" aria-pressed="true" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/></svg></button>
+      <button type="button" value="light" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
   </header>
 
