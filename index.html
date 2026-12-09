@@ -6,7 +6,7 @@
   The page GitHub Pages serves. It holds only what must be there before any script runs: the
   security policy, a loading note, the skip links and the status line. site/runtime.js then
   fetches the dashboard (site/dashboard.html and site/dashboard.js) into #dash-root, and its
-  data from dash/. site/theme.js first applies the reader's colour theme, if they picked light.
+  data from dash/. site/theme.js first applies the colour theme: the device's, or the one the reader picked.
   Security policy: scripts, data and images come from this site only (images also as data:
   URLs, which the dashboard's styles use); styles may be inline because this file and the
   dashboard each carry a <style> block.
@@ -52,8 +52,8 @@
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
     overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
-  /* The light theme, picked with the switch in the dashboard's header (site/theme.js sets data-cdf-theme
-     before the page first paints). Screen only: printing has its own rules, below. */
+  /* The light theme, from the device's setting or the switch in the dashboard's header (site/theme.js
+     sets data-cdf-theme before the page first paints). Screen only: printing has its own rules, below. */
   @media screen {
     :root[data-cdf-theme="light"] { color-scheme: light; }
     :root[data-cdf-theme="light"], :root[data-cdf-theme="light"] body { background: #f1edf9; }
