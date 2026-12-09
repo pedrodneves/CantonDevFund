@@ -6,7 +6,7 @@
   The page GitHub Pages serves. It holds only what must be there before any script runs: the
   security policy, a loading note, the skip links and the status line. site/runtime.js then
   fetches the dashboard (site/dashboard.html and site/dashboard.js) into #dash-root, and its
-  data from dash/.
+  data from dash/. site/theme.js first applies the reader's colour theme, if they picked light.
   Security policy: scripts, data and images come from this site only (images also as data:
   URLs, which the dashboard's styles use); styles may be inline because this file and the
   dashboard each carry a <style> block.
@@ -52,6 +52,18 @@
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
     overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
+  /* The light theme, picked with the switch in the dashboard's header (site/theme.js sets data-cdf-theme
+     before the page first paints). Screen only: printing has its own rules, below. */
+  @media screen {
+    :root[data-cdf-theme="light"] { color-scheme: light; }
+    :root[data-cdf-theme="light"], :root[data-cdf-theme="light"] body { background: #f1edf9; }
+    [data-cdf-theme="light"] .dash-skeleton:empty { background: rgba(91, 47, 214, 0.08); }
+    [data-cdf-theme="light"] .dash-skeleton:not(:empty)::after { background: rgba(91, 47, 214, 0.14); }
+    [data-cdf-theme="light"] .dash-note { color: #4b4366; }
+    [data-cdf-theme="light"] .dash-note h1 { color: #10091f; }
+    [data-cdf-theme="light"] .dash-note a { color: #5b2fd6; }
+    [data-cdf-theme="light"] .dash-skip a { background: #ffffff; color: #10091f; }
+  }
   /* Printing: dark text on white, and page breaks kept out of the dashboard's charts (its cdf- classes). */
   @media print {
     :root { color-scheme: light; }
@@ -68,6 +80,8 @@
 </style>
 <!-- Without JavaScript the loading note would never go, so it is hidden; the note below explains. -->
 <noscript><style>#dash-root > .dash-note { display: none; }</style></noscript>
+<!-- Not deferred: it applies the reader's colour theme before anything is painted. -->
+<script src="site/theme.js"></script>
 <script src="site/d3.v7.9.2.min.js" defer></script>
 <script src="site/runtime.js" defer></script>
 </head>

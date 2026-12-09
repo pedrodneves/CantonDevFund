@@ -1320,6 +1320,32 @@ document.querySelectorAll('#votes-kind').forEach((sel) => {
   sel.addEventListener('change', () => { cdf.vkind = sel.value; redrawVotes(); });
 });
 
+// ---------- Colour theme: dark (the site's look) or light ----------
+
+// The theme is the root element's data-cdf-theme: "light", or none for dark. The reader picks it with the switch in
+// the header, and the choice is kept in this browser as localStorage "cdf-theme". site/theme.js applies a kept choice
+// before the page first paints; this applies it too (for a host without that file) and runs the switch. Every colour
+// on the page is a style variable, so the styles do the rest and nothing needs drawing again.
+const THEME_KEY = 'cdf-theme';
+
+// Shows `theme` ("dark" or "light"), and marks its button in the switch as pressed.
+function showTheme(theme) {
+  if (theme === 'light') document.documentElement.setAttribute('data-cdf-theme', 'light');
+  else document.documentElement.removeAttribute('data-cdf-theme');
+  document.querySelectorAll('.cdf-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === theme)));
+}
+
+// The theme shown now, else the kept choice; dark when there is neither, or the browser keeps nothing.
+let keptTheme = 'dark';
+try { keptTheme = localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (e) { /* storage blocked */ }
+showTheme(document.documentElement.getAttribute('data-cdf-theme') === 'light' ? 'light' : keptTheme);
+document.querySelectorAll('.cdf-theme button').forEach((b) => {
+  b.addEventListener('click', () => {
+    showTheme(b.value);
+    try { localStorage.setItem(THEME_KEY, b.value); } catch (e) { /* not kept: it lasts until the page is reloaded */ }
+  });
+});
+
 // ---------- Printing: the definitions print open ----------
 
 // The window outlives a rerun of this script, so a rerun takes away the listeners of the run before it.
