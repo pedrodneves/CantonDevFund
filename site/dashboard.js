@@ -1224,8 +1224,9 @@ dash.draw('votes-table', (tbody) => {
     const head = el('div');
     head.append(el('span', 'cdf-kind', VOTE_KIND[v.kind] || 'Vote'),
       link(String(v.title || '') + (safeUrl(v.url) ? ' ↗' : ''), v.url, 'cdf-vtitle'));
-    let ref = v.kind === 'milestone' && v.milestone != null
-      ? 'Milestone ' + v.milestone + ' · PR #' + v.pr + ' · issue #' + v.number
+    // A milestone vote names its grant's PR and its own issue; a monthly milestone has no number to name.
+    let ref = v.kind === 'milestone' && v.pr != null
+      ? (v.milestone != null ? 'Milestone ' + v.milestone + ' · ' : '') + 'PR #' + v.pr + ' · issue #' + v.number
       : v.pr != null ? 'PR #' + v.pr : 'Issue #' + v.number;
     // One row per issue or PR, showing its latest vote; earlier votes on it are named.
     if (Number(v.round) > 1) ref += ' · latest of ' + v.round + ' votes' + (v.earlier ? ' (earlier: ' + v.earlier + ')' : '');

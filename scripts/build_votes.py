@@ -518,8 +518,14 @@ def build(limit=None):
             if item is None:
                 continue
         rounds = assemble_votes(events[num])
+        # A vote of unknown outcome is one whose result was never posted. As the latest
+        # vote (one after it was cancelled) it would leave the item with no status the
+        # dashboard knows, so the item shows its last known vote instead, or none.
+        while rounds and rounds[-1]["status"] == "unknown":
+            log(f"  note: #{num}: leaving out a vote of {rounds[-1]['opened']} whose result was never posted")
+            rounds.pop()
         if not rounds:
-            continue   # its only votes were cancelled
+            continue   # its only votes were cancelled, or had no result
         n_rounds += len(rounds)
         rec = make_record(item, rounds)
         # A sanity note only: the stated share is kept either way.
