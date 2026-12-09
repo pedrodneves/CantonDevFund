@@ -38,6 +38,8 @@
 /* Brand cluster, as on the site: Foundation logo · divider · title. */
 .cdf-brand { display: flex; align-items: center; gap: 20px; }
 .cdf-logo { display: block; height: 44px; width: auto; flex-shrink: 0; }
+/* Two copies of the logo: light lines for the dark theme; dark lines for the light theme and for print. */
+.cdf-logo.cdf-logo-onlight { display: none; }
 .cdf-brand-divider { width: 1px; height: 46px; background: var(--border-soft); flex-shrink: 0; }
 .cdf-brand-text { min-width: 0; }
 .cdf-header h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.15; color: var(--text); }
@@ -287,9 +289,10 @@
 @media (max-width: 640px) {
   .cdf { padding: 20px 14px 28px; }
 }
-/* Light theme, picked with the switch in the header: the root element then has data-cdf-theme="light" (set by
-   dashboard.js, and by site/theme.js before the page first paints). The site's hues on white, as for print, with
-   the chart fills darkened until they read on white. Screen only: printing keeps its own palette, below. */
+/* Light theme, from the device's light setting or the switch in the header: the root element then has
+   data-cdf-theme="light" (set by dashboard.js, and by site/theme.js before the page first paints). The site's hues on
+   white, as for print, with the chart fills darkened until they read on white, and the logo with dark lines. Screen
+   only: printing keeps its own palette, below. */
 @media screen {
   :root[data-cdf-theme="light"] .cdf {
     --bg: #f7f5fc; --panel: #ffffff; --panel2: #f6f3fd; --raised: #ffffff; --text: #10091f; --muted: #4b4366; --slate: #5f5679;
@@ -303,6 +306,8 @@
   }
   [data-cdf-theme="light"] .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   [data-cdf-theme="light"] .cdf-seg-vote, [data-cdf-theme="light"] .cdf-seg-failed { color: #ffffff; }
+  [data-cdf-theme="light"] .cdf-logo.cdf-logo-ondark { display: none; }
+  [data-cdf-theme="light"] .cdf-logo.cdf-logo-onlight { display: block; }
   [data-cdf-theme="light"] .cdf-tip { box-shadow: 0 10px 30px rgba(16, 9, 31, 0.16); }
   [data-cdf-theme="light"] .cdf-input::placeholder { color: #736a8e; }
   [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%234b4366' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
@@ -320,6 +325,8 @@
   }
   .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   .cdf-seg-vote, .cdf-seg-failed { color: #ffffff; }
+  .cdf-logo.cdf-logo-ondark { display: none; }
+  .cdf-logo.cdf-logo-onlight { display: block; }
   .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; overflow: visible; }
   .cdf-table-wrap { overflow: visible; }
   .cdf-ltable thead th { position: static; }
@@ -339,8 +346,10 @@
 
   <header class="cdf-header" id="top">
     <div class="cdf-brand">
-    <!-- The logo's address is the second host's; site/runtime.js swaps in the repository's copy. -->
-    <img class="cdf-logo" src="/_blob/28046e656308f3007f42aae8b02e7e93" alt="Canton Foundation" width="158" height="44">
+    <!-- The logo for the dark theme: its address is the second host's, and site/runtime.js swaps in the repository's
+         copy. The one for the light theme and print is the repository's Canton-Foundation-Logo-Dark.svg. -->
+    <img class="cdf-logo cdf-logo-ondark" src="/_blob/28046e656308f3007f42aae8b02e7e93" alt="Canton Foundation" width="158" height="44">
+    <img class="cdf-logo cdf-logo-onlight" src="Canton-Foundation-Logo-Dark.svg" alt="Canton Foundation" width="158" height="44">
     <div class="cdf-brand-divider" aria-hidden="true"></div>
     <div class="cdf-brand-text">
     <h1>Development Fund</h1>
@@ -349,7 +358,7 @@
     <p class="cdf-asof">Figures as of <b class="dash-skeleton" data-draw="asof" data-source="build" data-field="data_built_at">—</b></p>
     </div>
     </div>
-    <!-- Colour theme: dark, the site's own look, or light. dashboard.js runs the switch and keeps the choice in this browser. -->
+    <!-- Colour theme: dark or light, as the device is set unless the reader picks the other. dashboard.js runs the switch. -->
     <div class="cdf-theme" role="group" aria-label="Colour theme">
       <button type="button" value="dark" aria-pressed="true" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/></svg></button>
       <button type="button" value="light" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>

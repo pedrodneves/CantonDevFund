@@ -57,11 +57,12 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | Path | What it is |
 | --- | --- |
 | `index.html` | The page GitHub Pages serves: security policy, loading note, skip links, status line. |
-| `site/theme.js` | Applies the reader's colour theme before the page first paints: dark, the site's look, unless they picked light with the switch in the header. |
+| `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the header. |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
-| `Canton-Foundation-Logo-Light.svg` | The logo shown on the dashboard. |
+| `Canton-Foundation-Logo-Light.svg` | The logo on the dark theme (light lines). |
+| `Canton-Foundation-Logo-Dark.svg` | The logo on the light theme and in print (dark lines). |
 | `data.json` | Grants, milestones, payments, proposals and RFPs, from `build_data.py`. |
 | `votes.json` | One record per proposal or milestone vote, from `build_votes.py`. |
 | `dash/` | The files the page reads: `manifest.json` and one `<id>.json` per dataset, from `make_dash_data.py`. |
@@ -114,7 +115,8 @@ python3 -m http.server 8000
 - **`site/dashboard.html` and `site/dashboard.js` are also used by a second hosted copy of the
   dashboard, so keep them self-contained.** They reach their host only through the `dash` object
   (`calc`, `data`, `draw`, `onData`) and d3, and must not depend on anything that exists only in
-  this repository.
+  this repository. The one exception is the light theme's logo, which the page loads as
+  `Canton-Foundation-Logo-Dark.svg` next to `index.html`: a second host must serve it there too.
 - **The dataset ids are listed three times:** `DATASETS` in `scripts/make_dash_data.py`, `IDS` in
   `site/runtime.js` and `FILES` in `scripts/dash_sync.py`. A new dataset needs all three.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the

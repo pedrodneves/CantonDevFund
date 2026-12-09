@@ -1322,11 +1322,39 @@ document.querySelectorAll('#votes-kind').forEach((sel) => {
 
 // ---------- Colour theme: dark (the site's look) or light ----------
 
-// The theme is the root element's data-cdf-theme: "light", or none for dark. The reader picks it with the switch in
-// the header, and the choice is kept in this browser as localStorage "cdf-theme". site/theme.js applies a kept choice
-// before the page first paints; this applies it too (for a host without that file) and runs the switch. Every colour
-// on the page is a style variable, so the styles do the rest and nothing needs drawing again.
+// The theme is the root element's data-cdf-theme: "light", or none for dark. It follows the device's light or dark
+// setting, unless the reader picks the other theme with the switch in the header: that choice is kept in this browser
+// as localStorage "cdf-theme". Picking the device's own theme drops a kept choice, so the page follows the device
+// again. site/theme.js applies the theme before the page first paints; this applies it too (for a host without that
+// file), runs the switch and follows the device setting when it changes. Every colour on the page is a style
+// variable, so the styles do the rest and nothing needs drawing again.
 const THEME_KEY = 'cdf-theme';
+const deviceLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+
+// The device's theme, "light" or "dark"; dark where the browser does not say.
+function deviceTheme() {
+  return deviceLight && deviceLight.matches ? 'light' : 'dark';
+}
+
+// The reader's kept choice, "light" or "dark", or null for none. A browser that keeps nothing for the site has it on
+// the window instead, until the page is reloaded.
+function keptTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === 'light' || t === 'dark' ? t : null;
+  } catch (e) {
+    return window.cdfThemeKept || null;
+  }
+}
+
+// Keeps `theme` as the reader's choice; null drops it.
+function keepTheme(theme) {
+  window.cdfThemeKept = theme;
+  try {
+    if (theme) localStorage.setItem(THEME_KEY, theme);
+    else localStorage.removeItem(THEME_KEY);
+  } catch (e) { /* kept on the window only */ }
+}
 
 // Shows `theme` ("dark" or "light"), and marks its button in the switch as pressed.
 function showTheme(theme) {
@@ -1335,16 +1363,23 @@ function showTheme(theme) {
   document.querySelectorAll('.cdf-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === theme)));
 }
 
-// The theme shown now, else the kept choice; dark when there is neither, or the browser keeps nothing.
-let keptTheme = 'dark';
-try { keptTheme = localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (e) { /* storage blocked */ }
-showTheme(document.documentElement.getAttribute('data-cdf-theme') === 'light' ? 'light' : keptTheme);
+showTheme(keptTheme() || deviceTheme());
 document.querySelectorAll('.cdf-theme button').forEach((b) => {
   b.addEventListener('click', () => {
+    keepTheme(b.value === deviceTheme() ? null : b.value);
     showTheme(b.value);
-    try { localStorage.setItem(THEME_KEY, b.value); } catch (e) { /* not kept: it lasts until the page is reloaded */ }
   });
 });
+
+// With no kept choice, the page follows the device as its setting changes (one that turns dark at dusk, say). The
+// window outlives a rerun of this script, so a rerun takes away the listener of the run before it.
+if (window.cdfThemeWatch) window.cdfThemeWatch.list.removeEventListener('change', window.cdfThemeWatch.fn);
+window.cdfThemeWatch = null;
+if (deviceLight && deviceLight.addEventListener) {
+  const followDevice = () => { if (!keptTheme()) showTheme(deviceTheme()); };
+  deviceLight.addEventListener('change', followDevice);
+  window.cdfThemeWatch = { list: deviceLight, fn: followDevice };
+}
 
 // ---------- Printing: the definitions print open ----------
 
