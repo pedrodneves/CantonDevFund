@@ -1,84 +1,84 @@
 {
- "data_generated_at": "2026-12-14T11:55:25Z",
- "payments_fetched_at": "2026-12-14T11:55:31Z",
- "votes_generated_at": "2026-12-14T11:56:55Z",
+ "data_generated_at": "2026-12-14T12:52:23Z",
+ "payments_fetched_at": "2026-12-14T12:52:38Z",
+ "votes_generated_at": "2026-12-14T12:54:33Z",
  "totals": {
   "grants": 74,
   "committed": 444782905,
-  "paid": 134636925.0,
-  "payments": 172,
-  "votes": 192
+  "paid": 134986925.0,
+  "payments": 173,
+  "votes": 198
  },
  "files": {
   "grants": {
    "file": "grants.json",
    "rows": 74,
-   "bytes": 53651,
-   "sha256": "e13eb6167caf8a70ced160824efbaf5833ef1184d1fb1b8a5ce893204bed36f0",
-   "built_at": "2026-12-14T11:55:25Z"
+   "bytes": 53661,
+   "sha256": "c21142c9dee8db98801b93b58fad30c078b06718cfa9625dfd4ec802623d7d9b",
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "milestones": {
    "file": "milestones.json",
-   "rows": 330,
-   "bytes": 126675,
-   "sha256": "06d3dd31b5f1ce3d025d49e38e288776a88706767c431abd3fdc331d864efdd4",
-   "built_at": "2026-12-14T11:55:25Z"
+   "rows": 332,
+   "bytes": 127334,
+   "sha256": "ca2c47d37dd453d72678f66d464be56e297bc0fe0af0bb3c2ac7225c9d4ba16b",
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "payments": {
    "file": "payments.json",
-   "rows": 172,
-   "bytes": 121132,
-   "sha256": "fe2b3f80dde0ce1793003e9d86ec67c62176e393682fecb21be3bed9b7311d20",
-   "built_at": "2026-12-14T11:55:25Z"
+   "rows": 173,
+   "bytes": 121697,
+   "sha256": "cc077043b56dadf58817ec96ae5d2c744c1488972ae8dcd54553f6c1593f4e93",
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "weekly": {
    "file": "weekly.json",
    "rows": 39,
    "bytes": 22257,
-   "sha256": "c7b62a6c82214013509736453e005eb59033927fd2bc9c0d8ddfcc698673fd84",
-   "built_at": "2026-12-14T11:55:25Z"
+   "sha256": "e4d03380864c578d2b61cd10fc7c9a96ed3a0c3188677ef76e9924185ecd3959",
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "proposals": {
    "file": "proposals.json",
    "rows": 7,
    "bytes": 20458,
    "sha256": "3d5c5dbab398401efbad71ad139268589a790b5a74a435e52ff4603e4b03488f",
-   "built_at": "2026-12-14T11:55:25Z"
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "approval_speed": {
    "file": "approval_speed.json",
    "rows": 4,
    "bytes": 20177,
    "sha256": "a151f1213881d0f3c7b5da450bf7e7794aecb60e669c24e076ea92b1c9024f90",
-   "built_at": "2026-12-14T11:55:25Z"
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "rfps": {
    "file": "rfps.json",
    "rows": 28,
    "bytes": 28582,
    "sha256": "0e2b3b17b4c1e6d5bfd37ae2b9510e7f8fa0548e183ecf2a34605884bf95b045",
-   "built_at": "2026-12-14T11:55:25Z"
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "teams_over_time": {
    "file": "teams_over_time.json",
    "rows": 11,
    "bytes": 20381,
    "sha256": "63ee9f72a2af2b5201be1e4932ff83897b52015b04255e2134b897ae770f7f76",
-   "built_at": "2026-12-14T11:55:25Z"
+   "built_at": "2026-12-14T12:52:23Z"
   },
   "votes": {
    "file": "votes.json",
-   "rows": 192,
-   "bytes": 166061,
-   "sha256": "c56c148680e7238d0d260249e404106e4415f29a1cd1b9d7e47e36e3394a60d9",
-   "built_at": "2026-12-14T11:56:55Z"
+   "rows": 198,
+   "bytes": 170710,
+   "sha256": "543205c79d1c05a76095897ab2086e5a1202798fc8ad90259536591279905ebb",
+   "built_at": "2026-12-14T12:54:33Z"
   },
   "build": {
    "file": "build.json",
    "rows": 1,
    "bytes": 19890,
-   "sha256": "d6faaa23f4960daed8e7a2d8627bdd648c212772037b9f339f5fba1da58344b0",
-   "built_at": "2026-12-14T11:55:25Z"
+   "sha256": "52f83aeae810094b22213a342788d991e72ee180c74713804a58c9db15604827",
+   "built_at": "2026-12-14T12:52:23Z"
   }
  }
 }
