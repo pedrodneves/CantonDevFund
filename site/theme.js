@@ -11,5 +11,9 @@
   }
   var light = kept === 'light' || kept === 'dark' ? kept === 'light'
     : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
-  if (light) document.documentElement.setAttribute('data-cdf-theme', 'light');
+  if (light) {
+    document.documentElement.setAttribute('data-cdf-theme', 'light');
+    var bar = document.querySelector('meta[name="theme-color"]');
+    if (bar) bar.setAttribute('content', '#F5F4EF');
+  }
 }());

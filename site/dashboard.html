@@ -4,26 +4,37 @@
 /* No gutter from the host around the page: .cdf pads itself. */
 #dash-root { --dash-gutter: 0; }
 
-/* Canton Dev Fund site tokens: deep purple on near-black, Inter. The container queries below measure .cdf. */
+/* The Canton Foundation theme, as on wallets.canton.foundation: Canton Black (#030206) with a soft Canton Yellow wash,
+   Canton White text, lilac for links and labels, white primary buttons, small yellow diamonds beside section names,
+   and IBM Plex Sans with Plex Mono for labels (index.html serves both fonts; a host without them shows system fonts).
+   The container queries below measure .cdf. */
 .cdf {
-  --bg: #03030a; --panel: #10091f; --panel2: #0c0a18; --raised: #1a1230;
-  --text: #f7f4ff; --muted: #cdb8ef; --slate: #8f86a8;
-  --purple: #7c4dff; --purple-soft: #c99cff;
-  --green: #43d17a; --green-2: #2ea866; --amber: #e0a94a; --blue: #5aa9e6; --red: #e06a6a;
-  --border: rgba(124, 77, 255, 0.65); --border-soft: rgba(201, 156, 255, 0.28);
-  --grid: rgba(201, 156, 255, 0.11); --axis: rgba(201, 156, 255, 0.34); --hover: rgba(124, 77, 255, 0.06);
-  /* Chart marks: the site's hues, lightness-matched so they stay apart on the #10091f panel. */
-  --c-committed: #7c4dff; --c-committed-2: #9b7bff; --c-paid: #20ba65; --c-approved: #55a4e1;
-  --c-vote: #c8922f; --c-failed: #d05c5d; --c-open: #8f86a8; --c-closed: #6b6388; --on-fill: #05010f;
+  --bg: #030206; --panel: #0D0B14; --panel2: #14111D; --raised: #1B1726;
+  --text: #FFFFFC; --muted: rgba(255, 255, 252, 0.74); --slate: rgba(255, 255, 252, 0.58);
+  --purple: #875CFF; --purple-soft: #D5A5E3; --mark: #F3FF97; --chip: rgba(213, 165, 227, 0.14);
+  --cta-bg: #FFFFFC; --cta-fg: #030206; --field: rgba(3, 2, 6, 0.6);
+  --green: #43d17a; --green-2: #2ea866; --amber: #e0a94a; --blue: #5aa9e6; --red: #fda29b;
+  --border: rgba(255, 255, 252, 0.18); --border-soft: rgba(255, 255, 252, 0.10);
+  --grid: rgba(255, 255, 252, 0.07); --axis: rgba(255, 255, 252, 0.24); --hover: rgba(255, 255, 252, 0.04);
+  --lift: none; --tip-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Chart marks: committed in Canton Purple; paid, approved, in vote and failed keep their green, blue, amber and red,
+     lightness-matched so they stay apart on the #0D0B14 panel (each at least 3:1 against panel and track). */
+  --c-committed: #875CFF; --c-committed-2: #A68BFF; --c-paid: #20ba65; --c-approved: #55a4e1;
+  --c-vote: #c8922f; --c-failed: #d05c5d; --c-open: #9A98A2; --c-closed: #6C6A74; --on-fill: #05010f;
   container-type: inline-size;
   color-scheme: dark;
   color: var(--text);
-  font-family: Inter, Arial, sans-serif;
+  font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   font-size: 14px;
   line-height: 1.4;
-  background:
-    radial-gradient(circle at top left, rgba(124, 77, 255, 0.22), transparent 35%),
-    linear-gradient(180deg, var(--bg) 0%, #070711 100%);
+  /* The yellow wash over the top of the page, as on the Canton Foundation sites. */
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(90vw 70vh at 10% -10%, rgba(243, 255, 151, 0.16), transparent 70%),
+    linear-gradient(165deg, rgba(243, 255, 151, 0.13) 0%, rgba(243, 255, 151, 0.07) 14%, rgba(243, 255, 151, 0.02) 26%, transparent 32%);
+  background-size: 100% 100vh;
+  background-repeat: no-repeat;
   padding: 28px 20px 36px;
 }
 .cdf *, .cdf *::before, .cdf *::after { box-sizing: border-box; }
@@ -42,21 +53,22 @@
 .cdf-logo.cdf-logo-onlight { display: none; }
 .cdf-brand-divider { width: 1px; height: 46px; background: var(--border-soft); flex-shrink: 0; }
 .cdf-brand-text { min-width: 0; }
-.cdf-header h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.15; color: var(--text); }
+.cdf-header h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; color: var(--text); }
 .cdf-subtitle { margin: 8px 0 0; color: var(--muted); max-width: 780px; line-height: 1.5; font-size: 15px; }
-.cdf-source-pill { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--green); color: var(--green); border-radius: 999px; padding: 7px 12px; font-size: 12.5px; margin-top: 12px; }
-.cdf-source-pill a { color: var(--green); text-decoration: underline; }
-/* The colour theme switch, top right: dark (the site's look) or light; the pressed one is the theme shown. */
-.cdf-theme { position: absolute; top: 0; right: 0; display: flex; gap: 2px; padding: 2px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 999px; }
+.cdf-source-pill { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 12.5px; margin-top: 12px; }
+.cdf-source-pill a { color: var(--purple-soft); text-decoration: underline; text-underline-offset: 2px; }
+/* The colour theme switch, top right: dark or light; the pressed one is the theme shown, filled in the text colour
+   as on the Canton Foundation sites' tab groups. */
+.cdf-theme { position: absolute; top: 0; right: 0; display: flex; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; }
 .cdf-theme button { display: flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; background: transparent; border: 0; border-radius: 999px; color: var(--slate); cursor: pointer; }
 .cdf-theme button:hover { color: var(--text); }
-.cdf-theme button[aria-pressed="true"] { background: var(--purple); color: #ffffff; cursor: default; }
+.cdf-theme button[aria-pressed="true"] { background: var(--text); color: var(--bg); cursor: default; }
 .cdf-theme button:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 1px; }
 .cdf-theme svg { display: block; width: 15px; height: 15px; }
 
 /* Headline: committed vs paid */
 .cdf-headline { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-bottom: 18px; }
-.cdf-bigbar { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; min-width: 0; }
+.cdf-bigbar { background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 24px; min-width: 0; box-shadow: var(--lift); }
 .cdf-lab { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
 .cdf-progress { position: relative; min-height: 46px; }
 .cdf-progress-track { position: relative; height: 46px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
@@ -66,10 +78,10 @@
 .cdf-progress-pct { position: absolute; right: 16px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cdf-bigbar-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .cdf-hstat { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.cdf-box { flex: 1; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 14px; padding: 16px 18px; }
-.cdf-n { font-size: 30px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-box { flex: 1; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 18px; padding: 16px 18px; box-shadow: var(--lift); }
+.cdf-n { font-size: 30px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.1; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* A big figure; smaller inside a box. */
-.cdf-box .cdf-n, .cdf-vstat .cdf-n { font-size: 26px; letter-spacing: -0.5px; }
+.cdf-box .cdf-n, .cdf-vstat .cdf-n { font-size: 26px; }
 .cdf-n.cdf-g { color: var(--green); }
 .cdf-n.cdf-a { color: var(--amber); }
 .cdf-n.cdf-p { color: var(--purple-soft); }
@@ -78,14 +90,16 @@
 
 /* Metric row */
 .cdf-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 18px; }
-.cdf-metric { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 14px; padding: 18px; min-width: 0; }
+.cdf-metric { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 18px; padding: 18px; min-width: 0; box-shadow: var(--lift); }
 
 /* Panels */
 .cdf-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin-bottom: 18px; }
-.cdf-panel { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 16px; padding: 22px; margin-bottom: 18px; min-width: 0; }
+.cdf-panel { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 24px; padding: 24px; margin-bottom: 18px; min-width: 0; box-shadow: var(--lift); }
 .cdf-row > .cdf-panel { margin-bottom: 0; }
-.cdf-panel h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--purple-soft); }
-.cdf-panel h3 { margin: 22px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
+/* A section's name: small capitals in Plex Mono, in lilac, after a small diamond in Canton Yellow. */
+.cdf-panel h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--purple-soft); }
+.cdf-panel h2::before { content: ""; flex: none; width: 6px; height: 6px; transform: rotate(45deg); background: var(--mark); }
+.cdf-panel h3 { margin: 22px 0 6px; font-family: var(--mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--slate); }
 .cdf-note { margin: 0 0 16px; color: var(--slate); font-size: 13px; line-height: 1.5; }
 .cdf-foot-note { margin: 14px 0 0; color: var(--slate); font-size: 12.5px; line-height: 1.5; }
 
@@ -100,7 +114,7 @@
 .cdf-seg-approved { background: var(--c-approved); }
 .cdf-seg-vote { background: var(--c-vote); }
 .cdf-seg-failed { background: var(--c-failed); }
-.cdf-seg-committed { background: var(--c-committed); color: #ffffff; }
+.cdf-seg-committed { background: var(--c-committed); }
 .cdf-seg-track { background: transparent; color: var(--muted); font-weight: 600; }
 .cdf-sharelegend, .cdf-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 12.5px; color: var(--muted); }
 .cdf-sharelegend { margin-top: 14px; }
@@ -136,7 +150,7 @@
 .cdf-empty { margin: 0; padding: 20px 0; color: var(--slate); font-size: 13px; }
 
 /* Tooltip */
-.cdf-tip { position: absolute; z-index: 5; pointer-events: none; min-width: 150px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border-soft); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); color: var(--text); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cdf-tip { position: absolute; z-index: 5; pointer-events: none; min-width: 150px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--tip-shadow); color: var(--text); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cdf-tip[hidden] { display: none; }
 .cdf-tip-t { margin-bottom: 5px; color: var(--muted); font-size: 12px; }
 .cdf-tip-r { margin-top: 3px; }
@@ -146,7 +160,7 @@
 .cdf-scroll { max-height: 440px; overflow-y: auto; scroll-padding-top: 44px; }
 .cdf-ltable { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 13px; }
 .cdf-ltable.cdf-wide { min-width: 860px; }
-.cdf-ltable thead th { position: sticky; top: 0; z-index: 1; padding: 11px 12px; background: var(--panel); border-bottom: 1px solid var(--border); text-align: left; color: var(--slate); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+.cdf-ltable thead th { position: sticky; top: 0; z-index: 1; padding: 11px 12px; background: var(--panel); border-bottom: 1px solid var(--border); text-align: left; color: var(--slate); font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
 .cdf-ltable thead th.r { text-align: right; }
 .cdf-ltable tbody td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
 .cdf-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -163,7 +177,7 @@
 .cdf-pr:hover { text-decoration: underline; }
 .cdf-grow { cursor: pointer; }
 .cdf-grow:hover > td, .cdf-grow:focus-visible > td { background: var(--hover); }
-.cdf-grow:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; }
+.cdf-grow:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: -2px; }
 .cdf-caret { display: inline-block; width: 10px; margin-right: 6px; color: var(--purple-soft); font-size: 11px; }
 .cdf-pctcell { min-width: 104px; white-space: nowrap; }
 .cdf-pctcell .cdf-lbl, .cdf-tallycell .cdf-lbl { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -171,26 +185,29 @@
 .cdf-minibar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--green-2)); }
 
 /* Status pills: colour always with an icon and a word */
-.cdf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.cdf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
 .cdf-pill-paid { color: var(--green); background: rgba(67, 209, 122, 0.14); border-color: rgba(67, 209, 122, 0.4); }
 .cdf-pill-approved { color: var(--blue); background: rgba(90, 169, 230, 0.14); border-color: rgba(90, 169, 230, 0.4); }
 .cdf-pill-vote { color: var(--amber); background: rgba(224, 169, 74, 0.14); border-color: rgba(224, 169, 74, 0.4); }
-.cdf-pill-failed { color: var(--red); background: rgba(224, 106, 106, 0.14); border-color: rgba(224, 106, 106, 0.4); }
-.cdf-pill-open, .cdf-pill-closed { color: var(--slate); background: rgba(143, 134, 168, 0.14); border-color: rgba(143, 134, 168, 0.4); }
+.cdf-pill-failed { color: var(--red); background: rgba(253, 162, 155, 0.14); border-color: rgba(253, 162, 155, 0.4); }
+.cdf-pill-open, .cdf-pill-closed { color: var(--slate); background: rgba(154, 152, 162, 0.14); border-color: rgba(154, 152, 162, 0.4); }
 
 /* Ledger detail */
 .cdf-detailrow > td { padding: 0; background: var(--panel2); border-bottom: 1px solid var(--border-soft); }
 .cdf-detailwrap { padding: 14px 18px; }
-.cdf-dtitle { margin: 4px 0 10px; color: var(--slate); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.cdf-dtitle { margin: 4px 0 10px; color: var(--slate); font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
 .cdf-dmeta { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
 .cdf-dmeta b { color: var(--purple-soft); }
 .cdf-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.cdf-linkbtn { padding: 7px 12px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--purple-soft); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.cdf-linkbtn.cdf-primary { background: var(--purple); border-color: var(--purple); color: #ffffff; }
+/* Buttons, as on the Canton Foundation sites: pill-shaped; the primary one filled in the text colour, the others outlined. */
+.cdf-linkbtn { padding: 7px 14px; background: transparent; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.cdf a.cdf-linkbtn { color: var(--text); }
+.cdf a.cdf-linkbtn:hover { border-color: var(--text); background: var(--hover); }
+.cdf a.cdf-linkbtn.cdf-primary { background: var(--cta-bg); border-color: var(--cta-bg); color: var(--cta-fg); }
 .cdf-mslinks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.cdf-mslink { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf-mslink { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .cdf a.cdf-mslink { color: var(--muted); }
-.cdf-mslink:hover { background: rgba(124, 77, 255, 0.12); border-color: var(--purple); }
+.cdf-mslink:hover { background: var(--hover); border-color: var(--text); }
 .cdf a.cdf-mslink:hover { color: var(--text); }
 .cdf-mslink .cdf-pill { padding: 2px 6px; font-size: 9.5px; }
 .cdf-txrow { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
@@ -198,21 +215,24 @@
 .cdf-txrow .cdf-date { color: var(--muted); }
 .cdf-txlabel { overflow: hidden; color: var(--purple-soft); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .cdf-amt { color: var(--green); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cdf-txsrc { padding: 3px 9px; border: 1px solid var(--border-soft); border-radius: 6px; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf-txsrc { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .cdf a.cdf-txsrc { color: var(--purple-soft); }
 .cdf-lh { color: var(--green); font-weight: 700; text-transform: none; letter-spacing: 0; }
 .cdf-notx { color: var(--slate); font-size: 12.5px; }
 
 /* Controls */
 .cdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
-.cdf-input, .cdf-select { padding: 11px 14px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 12px; color: var(--text); font-family: inherit; font-size: 14px; }
+.cdf-input, .cdf-select { height: 44px; padding: 0 18px; background: var(--field); border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-family: inherit; font-size: 14px; }
 .cdf-input { flex: 1 1 240px; min-width: 0; }
-.cdf-input::placeholder { color: #9b8bb7; }
-.cdf-select { -webkit-appearance: none; appearance: none; padding-right: 36px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23cdb8ef' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 13px center; }
-.cdf-input:focus-visible, .cdf-select:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
+.cdf-input::placeholder { color: var(--slate); }
+.cdf-select { -webkit-appearance: none; appearance: none; padding-right: 40px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23a3a2a3' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; }
+.cdf-select option { background: var(--panel); color: var(--text); }
+.cdf-input:hover, .cdf-select:hover { border-color: var(--slate); }
+.cdf-input:focus-visible, .cdf-select:focus-visible { border-color: var(--purple-soft); outline: 2px solid var(--purple-soft); outline-offset: 1px; }
 .cdf-count { color: var(--slate); font-size: 13px; }
-.cdf-btn { margin-top: 12px; padding: 7px 12px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 9px; color: var(--purple-soft); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.cdf-btn:hover { background: rgba(124, 77, 255, 0.12); border-color: var(--purple); }
+.cdf-btn { margin-top: 12px; padding: 8px 16px; background: transparent; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.cdf-btn:hover { background: var(--hover); border-color: var(--text); }
+.cdf-btn:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 2px; }
 .cdf-btn[hidden] { display: none; }
 
 /* When the figures were read */
@@ -222,11 +242,11 @@
 
 /* Votes (the site's Votes tab) */
 .cdf-vstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 18px; }
-.cdf-vstat { min-width: 0; padding: 14px 16px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 12px; }
+.cdf-vstat { min-width: 0; padding: 14px 16px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 18px; }
 .cdf-scroll.cdf-tall { max-height: 640px; }
 .cdf-ltable.cdf-vtable { min-width: 960px; }
 .cdf-vote { min-width: 300px; }
-.cdf-kind { display: inline-block; margin-right: 8px; padding: 2px 6px; vertical-align: 1px; background: rgba(124, 77, 255, 0.12); border: 1px solid var(--border-soft); border-radius: 5px; color: var(--purple-soft); font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.cdf-kind { display: inline-block; margin-right: 8px; padding: 2px 8px; vertical-align: 1px; background: var(--chip); border-radius: 999px; color: var(--purple-soft); font-family: var(--mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
 .cdf-vtitle { font-weight: 600; }
 .cdf-tallycell { min-width: 140px; white-space: nowrap; }
 #votes { position: relative; } /* holds the vote counts' tooltip, outside the scrolling table */
@@ -262,7 +282,7 @@
   .cdf-vtable td.cdf-tallycell { grid-column: span 3; }
   .cdf-vtable td.cdf-num { text-align: left; }
   .cdf-vtable td.cdf-nil { display: none; }
-  .cdf-vtable td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--slate); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+  .cdf-vtable td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--slate); font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
   .cdf-vtable td.cdf-date[data-label]::before { display: inline; margin-right: 8px; }
 }
 /* 640px or narrower (a phone). */
@@ -290,41 +310,51 @@
   .cdf { padding: 20px 14px 28px; }
 }
 /* Light theme, from the device's light setting or the switch in the header: the root element then has
-   data-cdf-theme="light" (set by dashboard.js, and by site/theme.js before the page first paints). The site's hues on
-   white, as for print, with the chart fills darkened until they read on white, and the logo with dark lines. Screen
-   only: printing keeps its own palette, below. */
+   data-cdf-theme="light" (set by dashboard.js, and by site/theme.js before the page first paints). The Canton Foundation
+   light palette: the same brand colours on #F5F4EF and Canton White cards with a soft shadow, a deeper purple (#6A3FE0)
+   for links and labels since lilac is too pale on white, purple diamonds since yellow vanishes on white, black primary
+   buttons, the chart fills darkened until they read on white, and the logo with dark lines. Text passes 4.5:1.
+   Screen only: printing keeps its own palette, below. */
 @media screen {
   :root[data-cdf-theme="light"] .cdf {
-    --bg: #f7f5fc; --panel: #ffffff; --panel2: #f6f3fd; --raised: #ffffff; --text: #10091f; --muted: #4b4366; --slate: #5f5679;
-    --purple-soft: #5b2fd6; --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #b23b3b;
-    --border: #b9a7e8; --border-soft: #d9cff0; --grid: #ece6f8; --axis: #c9bce9;
-    --c-paid: #09a757; --c-approved: #4393cf; --c-vote: #996a02; --c-failed: #9a2930;
+    --bg: #F5F4EF; --panel: #FFFFFC; --panel2: #F1F0EA; --raised: #FFFFFC;
+    --text: #030206; --muted: rgba(3, 2, 6, 0.74); --slate: rgba(3, 2, 6, 0.62);
+    --purple: #6A3FE0; --purple-soft: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
+    --cta-bg: #030206; --cta-fg: #FFFFFC; --field: #FFFFFC;
+    --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #B42318;
+    --border: rgba(3, 2, 6, 0.20); --border-soft: rgba(3, 2, 6, 0.10);
+    --grid: rgba(3, 2, 6, 0.07); --axis: rgba(3, 2, 6, 0.25); --hover: rgba(3, 2, 6, 0.04);
+    --lift: 0 1px 2px rgba(3, 2, 6, 0.04), 0 10px 30px rgba(3, 2, 6, 0.05); --tip-shadow: 0 16px 40px rgba(3, 2, 6, 0.14);
+    --c-committed-2: #9A7BFF; --c-paid: #06904A; --c-approved: #3683BD; --c-vote: #996a02; --c-failed: #9a2930; --c-open: #7F7D87;
     color-scheme: light;
-    background:
-      radial-gradient(circle at top left, rgba(124, 77, 255, 0.12), transparent 35%),
-      linear-gradient(180deg, var(--bg) 0%, #f1edf9 100%);
+    background-image:
+      radial-gradient(90vw 70vh at 10% -10%, rgba(243, 255, 151, 0.55), transparent 70%),
+      linear-gradient(165deg, rgba(243, 255, 151, 0.32) 0%, rgba(243, 255, 151, 0.16) 14%, rgba(243, 255, 151, 0.05) 26%, transparent 32%);
   }
   [data-cdf-theme="light"] .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   [data-cdf-theme="light"] .cdf-seg-vote, [data-cdf-theme="light"] .cdf-seg-failed { color: #ffffff; }
+  [data-cdf-theme="light"] .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
+  [data-cdf-theme="light"] .cdf-pill-open, [data-cdf-theme="light"] .cdf-pill-closed { background: rgba(3, 2, 6, 0.05); border-color: rgba(3, 2, 6, 0.25); }
   [data-cdf-theme="light"] .cdf-logo.cdf-logo-ondark { display: none; }
   [data-cdf-theme="light"] .cdf-logo.cdf-logo-onlight { display: block; }
-  [data-cdf-theme="light"] .cdf-tip { box-shadow: 0 10px 30px rgba(16, 9, 31, 0.16); }
-  [data-cdf-theme="light"] .cdf-input::placeholder { color: #736a8e; }
-  [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%234b4366' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23656467' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 }
 /* Print: dark ink on white paper, every table at full length, the definitions open. */
 @media print {
   .cdf {
-    --panel: #ffffff; --panel2: #f6f3fd; --raised: #ffffff; --text: #10091f; --muted: #4b4366; --slate: #5f5679;
-    --purple-soft: #5b2fd6; --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #b23b3b;
-    --border: #b9a7e8; --border-soft: #d9cff0; --grid: #ece6f8; --axis: #c9bce9; --hover: transparent;
-    /* Chart fills on white paper: the same hues, darkened until they read on white (validated). */
-    --c-paid: #09a757; --c-approved: #4393cf; --c-vote: #996a02; --c-failed: #9a2930;
+    --panel: #ffffff; --panel2: #F1F0EA; --raised: #ffffff; --text: #030206; --muted: rgba(3, 2, 6, 0.74); --slate: rgba(3, 2, 6, 0.62);
+    --purple: #6A3FE0; --purple-soft: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
+    --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #B42318;
+    --border: rgba(3, 2, 6, 0.20); --border-soft: rgba(3, 2, 6, 0.10); --grid: rgba(3, 2, 6, 0.07); --axis: rgba(3, 2, 6, 0.25); --hover: transparent;
+    --lift: none;
+    /* Chart fills on white paper: the light theme's, darkened until they read on white. */
+    --c-committed-2: #9A7BFF; --c-paid: #06904A; --c-approved: #3683BD; --c-vote: #996a02; --c-failed: #9a2930; --c-open: #7F7D87;
     background: #ffffff;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
   .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   .cdf-seg-vote, .cdf-seg-failed { color: #ffffff; }
+  .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
   .cdf-logo.cdf-logo-ondark { display: none; }
   .cdf-logo.cdf-logo-onlight { display: block; }
   .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; overflow: visible; }

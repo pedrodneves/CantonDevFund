@@ -1361,6 +1361,9 @@ function showTheme(theme) {
   if (theme === 'light') document.documentElement.setAttribute('data-cdf-theme', 'light');
   else document.documentElement.removeAttribute('data-cdf-theme');
   document.querySelectorAll('.cdf-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === theme)));
+  // The browser's own bar colour, where the page has one (index.html does; another host may not).
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.setAttribute('content', theme === 'light' ? '#F5F4EF' : '#030206');
 }
 
 showTheme(keptTheme() || deviceTheme());
