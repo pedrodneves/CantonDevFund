@@ -1384,6 +1384,34 @@ if (deviceLight && deviceLight.addEventListener) {
   window.cdfThemeWatch = { list: deviceLight, fn: followDevice };
 }
 
+// ---------- The bar: its menu marks the section in view ----------
+
+// The bar's menu links to sections of this page, in page order. The link of the last section whose top has come up
+// under the bar is marked as current (aria-current="location"), as the Canton Foundation's other sites mark the page
+// shown. The window outlives a rerun of this script, so a rerun takes away the listener of the run before it.
+const navLinks = [...document.querySelectorAll('.cdf-nav-link[href^="#"]')];
+function markSection() {
+  let current = navLinks[0];
+  navLinks.forEach((a) => {
+    const section = document.getElementById(a.getAttribute('href').slice(1));
+    if (section && section.getBoundingClientRect().top <= 120) current = a;
+  });
+  navLinks.forEach((a) => {
+    if (a === current) a.setAttribute('aria-current', 'location');
+    else a.removeAttribute('aria-current');
+  });
+}
+if (window.cdfNavWatch) window.removeEventListener('scroll', window.cdfNavWatch);
+let navQueued = false;
+const onNavScroll = () => {
+  if (navQueued) return;
+  navQueued = true;
+  requestAnimationFrame(() => { navQueued = false; markSection(); });
+};
+window.addEventListener('scroll', onNavScroll, { passive: true });
+window.cdfNavWatch = onNavScroll;
+markSection();
+
 // ---------- Printing: the definitions print open ----------
 
 // The window outlives a rerun of this script, so a rerun takes away the listeners of the run before it.

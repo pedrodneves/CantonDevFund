@@ -57,7 +57,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | Path | What it is |
 | --- | --- |
 | `index.html` | The page GitHub Pages serves: security policy, loading note, skip links, status line. |
-| `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the header. |
+| `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the bar at the top. |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
