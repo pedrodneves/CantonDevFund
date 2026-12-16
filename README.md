@@ -60,6 +60,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the header. |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
+| `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
 | `Canton-Foundation-Logo-Light.svg` | The logo on the dark theme (light lines). |
 | `Canton-Foundation-Logo-Dark.svg` | The logo on the light theme and in print (dark lines). |
@@ -118,6 +119,11 @@ python3 -m http.server 8000
   (`calc`, `data`, `draw`, `onData`) and d3, and must not depend on anything that exists only in
   this repository. The one exception is the light theme's logo, which the page loads as
   `Canton-Foundation-Logo-Dark.svg` next to `index.html`: a second host must serve it there too.
+  The fonts are declared in `index.html`, so a host without them shows the dashboard in system fonts.
+- **The look follows the Canton Foundation theme of wallets.canton.foundation:** its brand colours
+  (Canton Black `#030206`, Canton White, Canton Yellow, lilac, purple), the light palette on `#F5F4EF`,
+  and IBM Plex. Colours are set as tokens at the top of `site/dashboard.html`'s styles and in its
+  light-theme block; change them there, not in the rules below them.
 - **The dataset ids are listed three times:** `DATASETS` in `scripts/make_dash_data.py`, `IDS` in
   `site/runtime.js` and `FILES` in `scripts/dash_sync.py`. A new dataset needs all three.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the
