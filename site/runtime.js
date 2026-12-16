@@ -35,10 +35,10 @@
   const SCRIPT = 'site/dashboard.js'; // the page's script: its calcs, drawings and controls
   const D3 = 'site/d3.v7.9.2.min.js'; // the copy index.html loads before this file
   const DATA = 'dash/'; // the hourly build: manifest.json and the files it lists
-  // The page names its logo by its address on the other host that serves it; here the
-  // logo is the repository's copy.
+  // The page names its dark-theme logo by its address on the other host that serves it; here
+  // the logo is the repository's copy with the yellow C, as on wallets.canton.foundation.
   const LOGO_BLOB = '/_blob/28046e656308f3007f42aae8b02e7e93';
-  const LOGO = 'Canton-Foundation-Logo-Light.svg';
+  const LOGO = 'Canton-Foundation-Logo-Yellow.png';
   // The data files, by their ids in dash/manifest.json (DATASETS in make_dash_data.py).
   const IDS = ['grants', 'milestones', 'payments', 'weekly', 'proposals', 'approval_speed',
     'rfps', 'teams_over_time', 'votes', 'build'];
