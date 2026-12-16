@@ -62,7 +62,8 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
-| `Canton-Foundation-Logo-Light.svg` | The logo on the dark theme (light lines). |
+| `Canton-Foundation-Logo-Yellow.png` | The logo on the dark theme: yellow C and white wordmark, the same file as on wallets.canton.foundation. `site/runtime.js` puts it in place of the second hosted copy's logo. |
+| `Canton-Foundation-Logo-Light.svg` | The grey logo with light lines, for dark backgrounds. The second hosted copy's logo was made from it; this page no longer shows it. |
 | `Canton-Foundation-Logo-Dark.svg` | The logo on the light theme and in print (dark lines). |
 | `favicon.png` | The Canton Foundation "CF" icon shown in the browser tab. |
 | `data.json` | Grants, milestones, payments, proposals and RFPs, from `build_data.py`. |
