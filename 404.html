@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  The Canton Development Fund dashboard moved to https://devfund.canton.foundation/ on 2026-12-17.
+  GitHub Pages serves this branch at the old address, https://pedrodneves.github.io/CantonDevFund/,
+  so that old links still arrive: the script forwards to the same path, query and section of the new
+  address; without scripts, the refresh tag forwards to its front page. 404.html is the same page, so
+  links to any file under the old address forward too.
+-->
+<title>Canton Development Fund dashboard: moved to devfund.canton.foundation</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://devfund.canton.foundation/">
+<script>
+  location.replace('https://devfund.canton.foundation/' +
+    location.pathname.replace(/^\/CantonDevFund\/?/, '') + location.search + location.hash);
+</script>
+<meta http-equiv="refresh" content="0; url=https://devfund.canton.foundation/">
+</head>
+<body>
+<p>The Canton Development Fund dashboard has moved to
+<a href="https://devfund.canton.foundation/">devfund.canton.foundation</a>.</p>
+</body>
+</html>
