@@ -18,7 +18,8 @@
  * Drawings: each element with data-draw="name" is drawn by the function the page
  * registered under that name, in document order, once the page script has run. After
  * that, a data change redraws only the elements whose drawings read the data that
- * changed, and a change in an element's width redraws that element. Keyboard focus in a
+ * changed, and a change in the width of an element marked data-resize (one whose drawing
+ * measures its box) redraws that element. Keyboard focus in a
  * redrawn table row, or in the detail row under it, goes back to the same control of the
  * row with the same key; keyboard focus on a chart goes back to the mark in its place.
  *
@@ -272,9 +273,9 @@
     if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
   }
 
-  // Redraw one element when its width changes (height changes are ignored, so a
-  // drawing that changes its own height cannot loop). The first measurement of an
-  // element only records its width.
+  // Redraw an element marked data-resize when its width changes (height changes are
+  // ignored, so a drawing that changes its own height cannot loop). The first
+  // measurement of an element only records its width.
   const resized = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
     entries.forEach((en) => {
       const w = Math.round(en.contentRect.width);
@@ -285,7 +286,8 @@
   }) : null;
 
   // Called once the page script has run: draw everything with the data there is so far,
-  // watch the drawings' widths, and follow a link to a section if the data allows.
+  // watch the widths of the drawings marked data-resize, and follow a link to a section
+  // if the data allows.
   function start() {
     if (started || stopped) return;
     if (!Object.keys(draws).length) {
@@ -300,7 +302,7 @@
     if (document.fonts && document.fonts.status === 'loading') {
       document.fonts.ready.then(() => { if (!stopped) keepFocus(() => runAll()); });
     }
-    if (resized) elements().forEach((el) => resized.observe(el));
+    if (resized) root.querySelectorAll('[data-draw][data-resize]').forEach((el) => resized.observe(el));
     maybeScroll(settled());
   }
 
@@ -407,7 +409,8 @@
   // tries already made. The script's address carries the version of the page that was
   // just served, so the browser never pairs a cached older script with a newer page. A
   // try that fails or takes too long is followed by another; a copy that still arrives
-  // late does no harm, because start() runs only once.
+  // late does no harm, because start() runs only once and the page script runs only its
+  // first copy.
   function loadScript(pageVersion, tries) {
     if (started || stopped) return;
     const s = document.createElement('script');

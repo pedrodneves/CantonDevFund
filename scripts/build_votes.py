@@ -32,9 +32,7 @@ vote on the item the record is (1 = first vote, 2 = first re-vote, ...);
 All comments are read in one pass from the repo-wide comments endpoint (about
 50 requests) instead of one request per issue or PR (about 1,340).
 
-The file, top to bottom:
-  HTTP              gh() reads one GitHub REST URL, retrying rate limits, server
-                    errors and dropped connections; gh_paged() follows its pages.
+The file, top to bottom (GitHub requests, gh() and gh_paged(), are in fetch.py):
   GitVote comments  parse_event() turns one comment into a vote step (with
                     parse_tally() and parse_voters()); assemble_votes() turns an
                     item's steps into its votes; make_record() turns those into
@@ -53,16 +51,13 @@ import re
 import sys
 import json
 import time
-import random
 import argparse
-import http.client
-import urllib.request
 import urllib.error
-import urllib.parse
 from datetime import datetime, timedelta, timezone
 
+from fetch import gh, gh_paged
+
 REPO = "canton-foundation/canton-dev-fund"
-API = "https://api.github.com"
 
 # Passing threshold (%) for a vote none of whose comments states one. Every
 # GitVote comment on the repo so far states 51%.
@@ -82,116 +77,6 @@ TITLE_RE = re.compile(r"(?<![\w.])#?(\d+)\s*[-–—]?\s*Mileston(?:e)?\s*(\d+)"
 def log(msg):
     """Print a progress line to stderr."""
     sys.stderr.write(msg + "\n")
-
-
-# ---- HTTP -------------------------------------------------------------------
-# build_data.py has its own, simpler GitHub helpers (_request, gh, gh_paged):
-# 3 tries, HTTP errors only, page-number paging. These also retry dropped
-# connections and follow GitHub's Link headers.
-
-ATTEMPTS = 5                          # tries per request
-RETRY_HTTP = {500, 502, 503, 504}     # GitHub server errors worth retrying
-NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
-
-
-def _backoff(attempt):
-    """Seconds to wait before retry `attempt` (1, 2, ...): about 3, 9, 27, 60."""
-    return min(60, 3 ** attempt) + random.uniform(0, 1)
-
-
-def _rate_limit_wait(headers):
-    """Seconds GitHub asks us to wait after a rate-limit response (max 2 min).
-
-    Retry-After (a secondary limit) wins; else X-RateLimit-Reset when no
-    requests remain (the primary limit); else a minute, as GitHub advises.
-    """
-    retry_after = (headers.get("Retry-After") or "").strip()
-    if retry_after.isdigit():
-        return min(int(retry_after) + 1, 120)
-    reset = (headers.get("X-RateLimit-Reset") or "").strip()
-    if headers.get("X-RateLimit-Remaining") == "0" and reset.isdigit():
-        return min(max(5, int(reset) - int(time.time()) + 1), 120)
-    return 60   # GitHub: with neither header, wait at least a minute
-
-
-def gh(path, params=None):
-    """GET a GitHub API path (or a full api.github.com URL) -> (json, headers).
-
-    `params` are added to the query string. Sends GITHUB_TOKEN when it is set.
-    Tries up to ATTEMPTS times in all, waiting between tries: rate limits
-    (a 429, or a 403 that GitHub marks as one), server errors
-    (500/502/503/504) and dropped connections (RemoteDisconnected, resets,
-    timeouts, truncated bodies). Any other HTTP error, such as a plain 403 or
-    a 404, is raised at once; so is the error of the last try.
-    """
-    url = path if path.startswith("https://") else API + path
-    if params:
-        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "canton-devfund-votes",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    tok = os.environ.get("GITHUB_TOKEN")
-    if tok:
-        headers["Authorization"] = "Bearer " + tok
-    for attempt in range(1, ATTEMPTS + 1):
-        last = attempt == ATTEMPTS
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read().decode("utf-8")), r.headers
-        except urllib.error.HTTPError as e:
-            if e.code in (403, 429):
-                hdrs = e.headers if e.headers is not None else {}
-                try:
-                    body = e.read().decode("utf-8", "replace").lower()
-                except Exception:
-                    body = ""
-                limited = (e.code == 429 or "rate limit" in body
-                           or hdrs.get("Retry-After")
-                           or hdrs.get("X-RateLimit-Remaining") == "0")
-                if last or not limited:
-                    raise
-                wait, why = _rate_limit_wait(hdrs), f"HTTP {e.code} (rate limited)"
-            elif e.code in RETRY_HTTP and not last:
-                wait, why = _backoff(attempt), f"HTTP {e.code}"
-            else:
-                raise
-        except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
-            # OSError covers URLError, RemoteDisconnected, resets and timeouts.
-            if last:
-                raise
-            wait, why = _backoff(attempt), f"{type(e).__name__}: {e}"
-        log(f"  {why} on {url}; retry {attempt}/{ATTEMPTS - 1} in {wait:.0f}s")
-        time.sleep(wait)
-    raise RuntimeError("giving up: " + url)   # not reached
-
-
-def gh_paged(path, params=None, cap=None):
-    """Yield every item of a paged list endpoint, following Link: rel="next".
-
-    Asks for 100 items a page unless `params` says otherwise, and stops after
-    `cap` items when one is given. A next link that leaves api.github.com is
-    refused, so the token is never sent anywhere else.
-    """
-    params = dict(params or {})
-    params.setdefault("per_page", 100)
-    url, seen = path, 0
-    while url:
-        data, headers = gh(url, params)
-        params = None   # the next link already carries the query string
-        if not isinstance(data, list):
-            raise RuntimeError(f"{path}: expected a list, got {str(data)[:200]}")
-        for item in data:
-            yield item
-            seen += 1
-            if cap and seen >= cap:
-                return
-        m = NEXT_RE.search(headers.get("Link") or "")
-        url = m.group(1) if m else None
-        if url and not url.startswith(API + "/"):
-            raise RuntimeError("unexpected pagination link: " + url)
 
 
 # ---- GitVote comments -------------------------------------------------------
@@ -483,7 +368,7 @@ def fetch_item(num):
     any other error is raised.
     """
     try:
-        return gh(f"/repos/{REPO}/issues/{num}")[0]
+        return gh(f"/repos/{REPO}/issues/{num}")
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             log(f"  #{num} is gone (HTTP {e.code}); skipping its votes")

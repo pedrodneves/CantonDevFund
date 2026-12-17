@@ -52,7 +52,7 @@ The build log goes to stderr. scripts/make_dash_data.py reads the data.json
 written here, so its field names must not change.
 
 Map of this file, top to bottom (numbers are the sources above):
-  HTTP                   _request, gh, gh_paged, gh_graphql, raw_file
+  HTTP                   raw_file (gh, gh_paged, gh_graphql come from fetch.py)
   Text helpers           plain, clean_md, to_num, first_date, lead_org, canon_org
   Approved grants (1)    parse_header, parse_committed, table_amounts,
                          milestone_amounts, grant_record, load_grants
@@ -77,16 +77,14 @@ import os
 import re
 import statistics
 import sys
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
+from fetch import gh, gh_graphql, gh_paged, request, request_json
+
 REPO = "canton-foundation/canton-dev-fund"
 OWNER, NAME = REPO.split("/")
-API = "https://api.github.com"
 RAW = f"https://raw.githubusercontent.com/{REPO}/main/"
 UA = "canton-devfund-dashboard-build"
 
@@ -125,93 +123,15 @@ def log(msg):
 
 
 # ---- HTTP --------------------------------------------------------------------
-
-HTTP_TIMEOUT = 60                    # seconds for one request
-RETRY_CODES = (403, 429, 502, 503)   # rate limits and gateway errors are worth another try
-RATE_LIMIT_CODES = (403, 429)        # GitHub's rate-limit answers, with X-RateLimit-Reset
-RETRY_WAIT_MAX = 90                  # never sleep longer than this between attempts
-GH_PER_PAGE = 100                    # the most items GitHub's REST API returns a page
-
-
-def _request(url, headers, data=None, retries=3):
-    """GET `url` (POST when `data` is given) and return the response body as
-    bytes. A rate limit or gateway error is retried, `retries` attempts in
-    all: after a rate limit it waits until GitHub's X-RateLimit-Reset time (at
-    least 5 s), after anything else 10 s, then 20 s; never more than
-    RETRY_WAIT_MAX. Any other HTTP error, or the last failed attempt, raises
-    urllib.error.HTTPError. A network error with no HTTP status (DNS, timeout)
-    is not retried."""
-    for attempt in range(retries):
-        req = urllib.request.Request(url, data=data, headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code in RETRY_CODES and attempt < retries - 1:
-                reset = e.headers.get("X-RateLimit-Reset")
-                if reset and e.code in RATE_LIMIT_CODES:
-                    wait = max(5, int(reset) - int(time.time()))
-                else:
-                    wait = 10 * (attempt + 1)
-                wait = min(wait, RETRY_WAIT_MAX)
-                log(f"  HTTP {e.code} on {url[:80]}, retrying in {wait}s")
-                time.sleep(wait)
-                continue
-            raise
-    raise RuntimeError("giving up: " + url)  # reached only when retries < 1
-
-
-def _gh_headers():
-    """Headers for a GitHub API call, authenticated when GITHUB_TOKEN is set
-    (the REST API allows far more requests with a token)."""
-    h = {"Accept": "application/vnd.github+json", "User-Agent": UA, "X-GitHub-Api-Version": "2022-11-28"}
-    tok = os.environ.get("GITHUB_TOKEN")
-    if tok:
-        h["Authorization"] = "Bearer " + tok
-    return h
-
-
-def gh(path, params=None):
-    """GET one GitHub REST path ("/repos/<owner>/<name>/labels") with optional
-    query parameters -> the parsed JSON."""
-    url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    return json.loads(_request(url, _gh_headers()))
-
-
-def gh_paged(path, params=None):
-    """Yield every item of a paginated GitHub REST list, page by page, until a
-    page comes back empty or short."""
-    params = dict(params or {}, per_page=GH_PER_PAGE)
-    page = 1
-    while True:
-        params["page"] = page
-        data = gh(path, params)
-        if not data:
-            return
-        yield from data
-        if len(data) < GH_PER_PAGE:
-            return
-        page += 1
-
-
-def gh_graphql(query, variables):
-    """Run a GitHub GraphQL query -> its "data". GraphQL needs a token even for
-    public data, and reports errors in the body of an HTTP 200, so they are
-    raised here."""
-    if not os.environ.get("GITHUB_TOKEN"):
-        raise RuntimeError("GitHub GraphQL needs GITHUB_TOKEN")
-    body = json.dumps({"query": query, "variables": variables}).encode()
-    out = json.loads(_request(API + "/graphql", {**_gh_headers(), "Content-Type": "application/json"}, data=body))
-    if out.get("errors"):
-        raise RuntimeError(f"GraphQL error: {out['errors']}")
-    return out["data"]
+# Requests, their retries and GitHub's APIs (gh, gh_paged, gh_graphql) are in
+# fetch.py, which build_votes.py uses too.
 
 
 def raw_file(path):
     """A file of the upstream repo's main branch as text, read from
     raw.githubusercontent.com (no API call, no token). Bytes that are not
     UTF-8 become U+FFFD rather than stopping the build."""
-    return _request(RAW + urllib.parse.quote(path), {"User-Agent": UA}).decode("utf-8", "replace")
+    return request(RAW + urllib.parse.quote(path), {"User-Agent": UA}).decode("utf-8", "replace")
 
 
 # ---- Text helpers --------------------------------------------------------------
@@ -627,7 +547,7 @@ def fetch_lighthouse_events():
             raise RuntimeError(f"Lighthouse: more than {LH_MAX_PAGES} pages; raise LH_MAX_PAGES rather than truncate.")
         url = f"{LIGHTHOUSE_EVENTS}?limit={LH_PAGE_SIZE}" + (
             f"&cursor_id={urllib.parse.quote(str(cursor))}" if cursor else "")
-        data = json.loads(_request(url, headers))
+        data = request_json(url, headers)
         batch = data.get("events") or []
         pg = data.get("pagination") or {}
         pages += 1
@@ -1846,7 +1766,8 @@ def build(payments_cache=None):
         },
         "unmatched_payments": [coupon_out(p, ("pr_ref", "issue", "ms", "amt", "date", "reason", "contract_id",
                                               "lighthouse_url")) for p in unmatched],
-        # Fields the old site read; kept for anyone else who reads data.json
+        # Older names for figures in summary, then paid by month and totals by team. The
+        # dashboard reads none of them; they stay for anyone else who reads data.json.
         "headline_committed": total_comm,
         "headline_disbursed": total_paid,
         "headline_remaining": total_comm - matched_paid,
