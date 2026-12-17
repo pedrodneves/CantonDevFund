@@ -162,7 +162,11 @@ def build(d, v):
     rfps = [{"n": r["n"], "name": r["name"], "area": r["area"], "open_proposals": r["open"],
              "approved_grants": r["approved"], "label": r.get("label") or "",
              "board_url": r.get("board_url") or ""} for r in d["rfps"]]
-    teams = [{"month_end": m, "teams": n} for m, n in d["teams"]["over_time"]]
+    # Teams with an approved grant, and with two or more, at each month end (two series over the same months).
+    repeat = dict(d["teams"]["repeat_over_time"])
+    if list(repeat) != [m for m, _ in d["teams"]["over_time"]]:
+        sys.exit("make_dash_data: data.json's teams over_time and repeat_over_time cover different months")
+    teams = [{"month_end": m, "teams": n, "teams_2plus": repeat[m]} for m, n in d["teams"]["over_time"]]
 
     # One row per proposal, milestone or issue put to a GitVote vote: its latest vote.
     labels = {"in_progress": "in progress", "passed": "passed", "failed": "did not pass"}

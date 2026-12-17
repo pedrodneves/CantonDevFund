@@ -32,6 +32,10 @@
      lightness-matched so they stay apart on the #0D0B14 panel (each at least 3:1 against panel and track). */
   --c-committed: #875CFF; --c-committed-2: #A68BFF; --c-paid: #20ba65; --c-approved: #55a4e1;
   --c-vote: #c8922f; --c-failed: #d05c5d; --c-open: #9A98A2; --c-closed: #6C6A74; --on-fill: #05010f;
+  /* Teams with two or more grants, beside all teams in --c-committed: the next step of the same purple (an ordered
+     step, not a new hue), stronger against the panel. Lighter here (9.5:1 on the dark panel); deeper on the light
+     theme and in print. */
+  --c-repeat: #B6AAFE;
   container-type: inline-size;
   color-scheme: dark;
   color: var(--text);
@@ -160,6 +164,7 @@
 .cdf-sw-track { background: var(--panel2); border: 1px solid var(--border-soft); }
 .cdf-sw-line { width: 16px; height: 0; border-radius: 0; border-top: 2px solid var(--c-committed); vertical-align: middle; }
 .cdf-sw-line.cdf-sw-paid { background: none; border-top-color: var(--c-paid); }
+.cdf-sw-line.cdf-sw-repeat { border-top-color: var(--c-repeat); }
 
 /* Charts */
 .cdf-chart { position: relative; min-height: 240px; }
@@ -382,6 +387,7 @@
     --grid: rgba(3, 2, 6, 0.07); --axis: rgba(3, 2, 6, 0.25); --hover: rgba(3, 2, 6, 0.04);
     --lift: 0 1px 2px rgba(3, 2, 6, 0.04), 0 10px 30px rgba(3, 2, 6, 0.05); --tip-shadow: 0 16px 40px rgba(3, 2, 6, 0.14); --nav-bg: rgba(255, 255, 252, 0.80);
     --c-committed-2: #9A7BFF; --c-paid: #06904A; --c-approved: #3683BD; --c-vote: #996a02; --c-failed: #9a2930; --c-open: #7F7D87;
+    --c-repeat: #5A1BC4;
     color-scheme: light;
     background-image:
       radial-gradient(90vw 70vh at 10% -10%, rgba(243, 255, 151, 0.55), transparent 70%),
@@ -408,6 +414,7 @@
     --lift: none;
     /* Chart fills on white paper: the light theme's, darkened until they read on white. */
     --c-committed-2: #9A7BFF; --c-paid: #06904A; --c-approved: #3683BD; --c-vote: #996a02; --c-failed: #9a2930; --c-open: #7F7D87;
+    --c-repeat: #5A1BC4;
     background: #ffffff;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
@@ -560,7 +567,11 @@
     </section>
     <section class="cdf-panel" id="teams-growth">
       <h2>Teams funded over time</h2>
-      <p class="cdf-note">Teams with at least one approved grant at each month end, and on the latest day in the data.</p>
+      <p class="cdf-note">Teams with at least one approved grant, and those with two or more, at each month end and on the latest day in the data.</p>
+      <div class="cdf-legend">
+        <span><i class="cdf-sw cdf-sw-line"></i>All teams</span>
+        <span><i class="cdf-sw cdf-sw-line cdf-sw-repeat"></i>With 2+ grants</span>
+      </div>
       <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth" data-resize></div>
     </section>
   </div>
