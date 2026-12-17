@@ -62,8 +62,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
-| `Canton-Foundation-Logo-Yellow.png` | The logo on the dark theme: yellow C and white wordmark, the same file as on wallets.canton.foundation. `site/runtime.js` puts it in place of the second hosted copy's logo. |
-| `Canton-Foundation-Logo-Light.svg` | The grey logo with light lines, for dark backgrounds. The second hosted copy's logo was made from it; this page no longer shows it. |
+| `Canton-Foundation-Logo-Yellow.png` | The logo on the dark theme: yellow C and white wordmark, the same file as on wallets.canton.foundation. |
 | `Canton-Foundation-Logo-Dark.svg` | The logo on the light theme and in print (dark lines). |
 | `favicon.png` | The Canton Foundation "CF" icon shown in the browser tab. |
 | `data.json` | Grants, milestones, payments, proposals and RFPs, from `build_data.py`. |
@@ -72,7 +71,6 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `scripts/build_data.py` | Builds `data.json`. Its opening comment sets out the sources and counting rules. |
 | `scripts/build_votes.py` | Builds `votes.json`. Its opening comment explains how GitVote comments are read. |
 | `scripts/make_dash_data.py` | Builds `dash/` from `data.json` and `votes.json`. |
-| `scripts/dash_sync.py` | Used by a separate scheduled job to copy each build into a second hosted copy of the dashboard. |
 | `.github/workflows/update-data.yml` | The hourly build described above. |
 | `vercel.json` | Vercel's settings for the site: two security headers on every response. |
 | `.vercelignore` | What Vercel leaves out of every deployment: local secrets, the build scripts, the workflow. |
@@ -132,18 +130,15 @@ python3 -m http.server 8000
   `site/runtime.js`, the page and its script from the same deploy, but one that straddles a deploy
   can mix them. So a runtime change must keep working with the previous page, and a page change
   that needs a newer runtime must go out after that runtime.
-- **`site/dashboard.html` and `site/dashboard.js` are also used by a second hosted copy of the
-  dashboard, so keep them self-contained.** They reach their host only through the `dash` object
-  (`calc`, `data`, `draw`, `onData`) and d3, and must not depend on anything that exists only in
-  this repository. The one exception is the light theme's logo, which the page loads as
-  `Canton-Foundation-Logo-Dark.svg` next to `index.html`: a second host must serve it there too.
-  The fonts are declared in `index.html`, so a host without them shows the dashboard in system fonts.
+- **`site/dashboard.js` reaches the runtime only through the `dash` object** (`calc`, `data`,
+  `draw`) and d3; `site/runtime.js` describes them. The page names its logos and the fonts' files
+  by their paths next to `index.html`.
 - **The look follows the Canton Foundation theme of wallets.canton.foundation:** its brand colours
   (Canton Black `#030206`, Canton White, Canton Yellow, lilac, purple), the light palette on `#F5F4EF`,
   and IBM Plex. Colours are set as tokens at the top of `site/dashboard.html`'s styles and in its
   light-theme block; change them there, not in the rules below them.
-- **The dataset ids are listed three times:** `DATASETS` in `scripts/make_dash_data.py`, `IDS` in
-  `site/runtime.js` and `FILES` in `scripts/dash_sync.py`. A new dataset needs all three.
+- **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
+  `site/runtime.js`. A new dataset needs both.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the
   chain. The `hourly` environment must keep its timer and must not be deleted or renamed.
 

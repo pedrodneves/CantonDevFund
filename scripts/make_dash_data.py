@@ -10,21 +10,18 @@ script ran, so an unchanged dataset keeps its checksum from one build to the nex
   build()   data.json + votes.json -> {dataset id: rows}
   check()   stops the run, writing nothing, if the rows disagree with the
             totals and counts in data.json and votes.json
-  main()    writes the files: each one's meta names its sources and holds
-            this script's own source text; then the manifest
+  main()    writes the files, each one's meta naming its sources; then the manifest
 
 The hourly GitHub build runs this after build_data.py and build_votes.py and
-commits dash/ with them. scripts/dash_sync.py copies the files on to the second
-copy of the dashboard and checks each against the manifest.
+commits dash/ with them.
 """
 import hashlib
 import json
 import os
 import sys
 
-# The files written, in order: dash/<id>.json for each. The page (site/runtime.js,
-# its IDS list) and dash_sync.py (FILES, plus BUILD for "build") each list the same
-# ids, so a new dataset has to be added in all three places.
+# The files written, in order: dash/<id>.json for each. The page lists the same ids
+# (IDS in site/runtime.js), so a new dataset has to be added in both places.
 DATASETS = ["grants", "milestones", "payments", "weekly", "proposals", "approval_speed",
             "rfps", "teams_over_time", "votes", "build"]
 # A grant header's "Duration" longer than this is a sentence, not a term:
@@ -274,8 +271,6 @@ def main():
     out = build(d, v)
     check(d, v, out)
 
-    with open(__file__, encoding="utf-8") as f:
-        code = f.read()
     # Where each file's rows come from, shown with the data. Every dataset but
     # votes and build is made from data.json.
     common = [
@@ -295,21 +290,17 @@ def main():
         BUILT_BY,
         {"label": "Input", "value": "the generated_at times of data.json and votes.json"},
     ]
-    # The code that made these files, so it can be checked and rerun as it is.
-    code_meta = {"label": "make_dash_data.py", "value": code, "type": "code", "lang": "python"}
 
     os.makedirs(out_dir, exist_ok=True)
     files = {}
     for name in DATASETS:
-        meta = {"votes": votes_meta, "build": build_meta}.get(name, common) + [code_meta]
+        meta = {"votes": votes_meta, "build": build_meta}.get(name, common)
         body = json.dumps({"rows": out[name], "meta": meta}, separators=(",", ":")).encode("utf-8")
         with open(os.path.join(out_dir, name + ".json"), "wb") as f:
             f.write(body)
-        # The page and dash_sync.py use a file only when its bytes, sha256 and rows match
-        # this entry; dash_sync.py stamps its copy of the file with built_at.
+        # The page uses a file only when its bytes, sha256 and rows match this entry.
         files[name] = {"file": name + ".json", "rows": len(out[name]), "bytes": len(body),
-                       "sha256": hashlib.sha256(body).hexdigest(),
-                       "built_at": v["generated_at"] if name == "votes" else d["generated_at"]}
+                       "sha256": hashlib.sha256(body).hexdigest()}
         print(f"{name:16} {len(out[name]):5} rows  {len(body):7} bytes")
 
     manifest = {
