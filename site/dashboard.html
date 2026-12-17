@@ -216,12 +216,14 @@
 .cdf-minibar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--green-2)); }
 
 /* Status pills: colour always with an icon and a word */
-.cdf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-.cdf-pill-paid { color: var(--green); background: rgba(67, 209, 122, 0.14); border-color: rgba(67, 209, 122, 0.4); }
-.cdf-pill-approved { color: var(--blue); background: rgba(90, 169, 230, 0.14); border-color: rgba(90, 169, 230, 0.4); }
-.cdf-pill-vote { color: var(--amber); background: rgba(224, 169, 74, 0.14); border-color: rgba(224, 169, 74, 0.4); }
-.cdf-pill-failed { color: var(--red); background: rgba(253, 162, 155, 0.14); border-color: rgba(253, 162, 155, 0.4); }
-.cdf-pill-open, .cdf-pill-closed { color: var(--slate); background: rgba(154, 152, 162, 0.14); border-color: rgba(154, 152, 162, 0.4); }
+/* A status pill is tinted with its own colour, so it follows the theme: 14% of it behind, 40% for the edge. Open and
+   closed have grey text on a tint of the charts' grey. */
+.cdf-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid; border-radius: 999px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; background: color-mix(in srgb, currentColor 14%, transparent); border-color: color-mix(in srgb, currentColor 40%, transparent); }
+.cdf-pill-paid { color: var(--green); }
+.cdf-pill-approved { color: var(--blue); }
+.cdf-pill-vote { color: var(--amber); }
+.cdf-pill-failed { color: var(--red); }
+.cdf-pill-open, .cdf-pill-closed { color: var(--slate); background: color-mix(in srgb, var(--c-open) 14%, transparent); border-color: color-mix(in srgb, var(--c-open) 40%, transparent); }
 
 /* Ledger detail */
 .cdf-detailrow > td { padding: 0; background: var(--panel2); border-bottom: 1px solid var(--border-soft); }
@@ -386,8 +388,7 @@
       linear-gradient(165deg, rgba(243, 255, 151, 0.32) 0%, rgba(243, 255, 151, 0.16) 14%, rgba(243, 255, 151, 0.05) 26%, transparent 32%);
   }
   [data-cdf-theme="light"] .cdf-seg-vote, [data-cdf-theme="light"] .cdf-seg-failed { color: #ffffff; }
-  [data-cdf-theme="light"] .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
-  [data-cdf-theme="light"] .cdf-pill-open, [data-cdf-theme="light"] .cdf-pill-closed { background: rgba(3, 2, 6, 0.05); border-color: rgba(3, 2, 6, 0.25); }
+  [data-cdf-theme="light"] .cdf a.cdf-nav-cta { border-color: var(--border); }
   [data-cdf-theme="light"] .cdf-logo.cdf-logo-ondark { display: none; }
   [data-cdf-theme="light"] .cdf-logo.cdf-logo-onlight { display: block; }
   [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23656467' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
@@ -411,7 +412,6 @@
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
   .cdf-seg-vote, .cdf-seg-failed { color: #ffffff; }
-  .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
   .cdf-logo.cdf-logo-ondark { display: none; }
   .cdf-logo.cdf-logo-onlight { display: block; }
   .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; overflow: visible; }

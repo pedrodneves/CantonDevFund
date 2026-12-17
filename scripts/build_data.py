@@ -141,11 +141,12 @@ DATE_RE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
 
 
 def plain(s):
-    """Text for the dashboard: no HTML tags, angle brackets or double quotes.
-    Names and labels come from upstream text their authors can edit (PR and
-    issue titles), and the site puts some of them into its HTML."""
+    """Text for the dashboard, on one line: HTML tags and stray angle brackets
+    dropped, each run of white space made one space. Names and labels come from
+    upstream text their authors can edit (PR and issue titles, proposal
+    headers); the page shows them only as text, never as HTML."""
     s = re.sub(r"<[^>]*>", " ", s or "")
-    return re.sub(r"\s+", " ", re.sub(r"[<>]", "", s).replace('"', "'")).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[<>]", "", s)).strip()
 
 
 def clean_md(s):
