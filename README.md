@@ -145,6 +145,11 @@ python3 -m http.server 8000
   files relative to itself (`fonts/`).
 - **A drawing that measures its element's width needs `data-resize` on that element** in
   `site/dashboard.html`; the runtime redraws only those when a width changes.
+- **No table scrolls sideways, and none scrolls inside the page on a phone or touch screen.** Where a
+  table would not fit its card, each row shows as a card (votes from 1,120px down, the other tables
+  from 910px down; `site/dashboard.css`). On a phone or any touch screen each table lists its first 5
+  rows, with a "Show N more" button for the rest (`tableDraw` and `foldRows` in `site/dashboard.js`).
+  A new table follows both: give it a card layout and draw it with `tableDraw`.
 - **The look follows the Canton Foundation theme of wallets.canton.foundation:** its brand colours
   (Canton Black `#030206`, Canton White, Canton Yellow, lilac, purple), the light palette on `#F5F4EF`,
   and IBM Plex. Colours are set as tokens at the top of `site/dashboard.css` and in its

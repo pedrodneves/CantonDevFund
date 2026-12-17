@@ -135,6 +135,8 @@
 .cdf-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin-bottom: 18px; }
 .cdf-panel { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 24px; padding: 24px; margin-bottom: 18px; min-width: 0; box-shadow: var(--lift); }
 .cdf-row > .cdf-panel { margin-bottom: 0; }
+/* The waiting and payments tables need 480px: their two cards sit side by side only where each has that much inside. */
+.cdf-row.cdf-row-tables { grid-template-columns: repeat(auto-fit, minmax(min(100%, 530px), 1fr)); }
 /* A section's name: small capitals in Plex Mono, in lilac, after a small diamond in Canton Yellow. */
 .cdf-panel h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
 .cdf-panel h2::before { content: ""; flex: none; width: 6px; height: 6px; transform: rotate(45deg); background: var(--mark); }
@@ -267,17 +269,6 @@
 .cdf-rprow + .cdf-dtitle { margin-top: 18px; }
 .cdf-rpend { text-align: right; }
 .cdf-rpend .cdf-nm { margin-top: 3px; }
-/* Where the RFP table is wider than its card (860px) and scrolls sideways, an opened RFP's list stays in view, 12px
-   in from each side as in its cell: the page's width less the card's padding and border (24px + 1px a side; 18px +
-   1px on a phone) and the cell's padding (12px a side). */
-@media screen {
-  @container (max-width: 910px) {
-    .cdf-rpwrap { position: sticky; left: 12px; width: calc(100cqw - 74px); }
-  }
-  @container (max-width: 640px) {
-    .cdf-rpwrap { width: calc(100cqw - 62px); }
-  }
-}
 
 /* Controls */
 .cdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
@@ -293,6 +284,8 @@
 .cdf-btn:hover { background: var(--hover); border-color: var(--text); }
 .cdf-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cdf-btn[hidden] { display: none; }
+/* A table's "Show N more" button shows only on a phone or a touch screen (below). */
+.cdf-btn.cdf-fold { display: none; }
 
 /* When the figures were read */
 .cdf-asof { margin: 10px 0 0; color: var(--slate); font-size: 12.5px; }
@@ -344,6 +337,62 @@
   .cdf-vtable td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--slate); font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
   .cdf-vtable td.cdf-date[data-label]::before { display: inline; margin-right: 8px; }
 }
+/* Where the RFP table and the ledger (860px) would not fit, 910px or narrower, each row of them and of the waiting and
+   payments tables is a card as well. Amounts show their column heading above them (data-label, from dashboard.js). */
+@container (max-width: 910px) {
+  .cdf-ltable:is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) { display: block; min-width: 0; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) thead { display: none; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) tbody { display: block; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 14px 2px; border-bottom: 1px solid var(--border-soft); }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) tbody td { display: block; min-width: 0; padding: 0; border-bottom: 0; white-space: normal; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) td.cdf-notx { grid-column: 1 / -1; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) td.cdf-num { text-align: left; }
+  :is(.cdf-wtable, .cdf-ptable, .cdf-rtable, .cdf-gtable) td.cdf-num[data-label]::before,
+  .cdf-gtable td.cdf-date[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--slate); font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
+  /* An opened RFP or grant: its card is tinted on hover and keyboard focus as a whole, and its detail spans the card. */
+  :is(.cdf-rtable, .cdf-gtable) .cdf-grow:hover > td, :is(.cdf-rtable, .cdf-gtable) .cdf-grow:focus-visible > td { background: none; }
+  :is(.cdf-rtable, .cdf-gtable) .cdf-grow:hover, :is(.cdf-rtable, .cdf-gtable) .cdf-grow:focus-visible { background: var(--hover); }
+  :is(.cdf-rtable, .cdf-gtable) .cdf-grow[aria-expanded="true"] { border-bottom: 0; }
+  :is(.cdf-rtable, .cdf-gtable) tbody tr.cdf-detailrow { display: block; padding: 0; }
+  /* Waiting: the grant, the milestone, then its status beside the amount. */
+  .cdf-wtable td:nth-child(-n+2) { grid-column: 1 / -1; }
+  .cdf-wtable td:nth-child(3) { align-self: end; }
+  .cdf-wtable td.cdf-num { text-align: right; }
+  /* Payments: the date, the grant beside the amount, then what it paid for. */
+  .cdf-ptable td:nth-child(1), .cdf-ptable td:nth-child(3) { grid-column: 1 / -1; }
+  .cdf-ptable td:nth-child(4) { grid-row: 2; grid-column: 2; text-align: right; }
+  /* RFPs: the number and name, the area, then the two counts and the status, which wrap as room allows. */
+  .cdf-rtable tbody tr:not(.cdf-detailrow) { display: flex; flex-wrap: wrap; align-items: flex-end; }
+  .cdf-rtable td:nth-child(1) { flex: 0 0 auto; align-self: flex-start; }
+  .cdf-rtable td.cdf-num:nth-child(1)[data-label]::before { content: none; }
+  .cdf-rtable td:nth-child(2) { flex: 1 1 0; align-self: flex-start; }
+  .cdf-rtable td:nth-child(3) { flex: 0 0 100%; }
+  .cdf-rtable td:nth-child(6) { margin-left: auto; }
+  /* Ledger: the organization and proposal, the three amounts, the share paid beside the milestones waiting, then
+     the PR and the approval date. */
+  .cdf-gtable tbody tr:not(.cdf-detailrow) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cdf-gtable td:nth-child(1) { grid-column: 1 / -1; }
+  .cdf-gtable td:nth-child(2), .cdf-gtable td:nth-child(3) { order: 1; }
+  .cdf-gtable td:nth-child(3) { grid-column: span 2; }
+  .cdf-gtable td.cdf-date[data-label]::before { display: inline; margin: 0 8px 0 0; }
+  .cdf-gtable td.cdf-pctcell { grid-column: span 2; min-width: 0; align-self: end; }
+}
+/* On a phone, and on any touch screen, no table scrolls inside the page, where a swipe down the page would catch on
+   it: the scroll boxes open up, and each table lists its first rows with a button under it for the rest (dashboard.js
+   marks the rows past those with cdf-past, and the wrapper with cdf-folded while they are hidden). The payments
+   table's own buttons wait until all its rows show. Screen only: printing lists every row. */
+@media screen {
+  @container (max-width: 640px) {
+    .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; }
+    .cdf-folded tbody > tr.cdf-past, .cdf-folded ~ #pay-more, .cdf-folded ~ #pay-less { display: none; }
+    .cdf-btn.cdf-fold:not([hidden]) { display: inline-block; }
+  }
+}
+@media screen and (pointer: coarse) {
+  .cdf-scroll, .cdf-scroll.cdf-tall { max-height: none; }
+  .cdf-folded tbody > tr.cdf-past, .cdf-folded ~ #pay-more, .cdf-folded ~ #pay-less { display: none; }
+  .cdf-btn.cdf-fold:not([hidden]) { display: inline-block; }
+}
 /* The bar on narrower screens, as on the other sites: the section links go first, then the repository link. */
 @container (max-width: 1100px) {
   .cdf-nav-menu { display: none; }
@@ -363,10 +412,9 @@
   .cdf-txrow .cdf-txlabel { grid-column: 1 / -1; }
   .cdf-rprow { grid-template-columns: 1fr auto; }
   .cdf-rprow > div:first-of-type { grid-column: 1 / -1; grid-row: 2; }
-  /* On a phone a vote card puts its four counts on a row of their own, and its list leaves part of the page in view. */
+  /* On a phone a vote card puts its four counts on a row of their own. */
   .cdf-vtable tbody tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cdf-vtable td.cdf-vres, .cdf-vtable td.cdf-tallycell { grid-column: span 2; }
-  .cdf-scroll.cdf-tall { max-height: 440px; max-height: min(440px, 60svh); }
   .cdf-vstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Where the wide tables fit, their wrapper is no scroll box, so their headings stick to the top of the window. */

@@ -168,9 +168,10 @@
   //   refocus      key of the ledger row to give keyboard focus to when the ledger is next drawn.
   //   rfpOpen, rfpRefocus   the same two for the RFP table's rows.
   //   vq, vstatus, vkind   the votes table's search and filters.
+  //   unfolded     names of the tables whose "Show N more" button was pressed (see foldRows).
   const state = {
     sort: 'committed', q: '', team: null, allPay: false, open: new Set(), refocus: null, rfpOpen: new Set(), rfpRefocus: null,
-    vq: '', vstatus: 'all', vkind: 'all',
+    vq: '', vstatus: 'all', vkind: 'all', unfolded: new Set(),
   };
 
   // ---------- Formatting ----------
@@ -877,8 +878,81 @@
     return bar;
   }
 
+  // ---------- Tables on phones and touch screens ----------
+
+  // Where a table would not fit its card, the styles show each row as a card of its own (see dashboard.css). On a phone
+  // or a touch screen no table scrolls inside the page, where a swipe down the page would catch on it: each lists its
+  // first FOLD rows, with a button under it for the rest.
+  const FOLD = 5;
+
+  // Gives each cell of a table's rows its column heading as data-label; on a card the styles show it above the values
+  // that would not say what they are on their own (the amounts). A row of another shape (a detail row, or the row
+  // that says the table is loading or empty) is left as it is.
+  function labelCells(tbody) {
+    const table = tbody.closest('table');
+    const heads = table ? [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim()) : [];
+    [...tbody.rows].forEach((tr) => {
+      if (tr.cells.length !== heads.length) return;
+      [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+    });
+  }
+
+  // The button under the table drawn as `name` (its data-fold), which says how many rows are folded away.
+  const foldButton = (name) => document.querySelector('.cdf-fold[data-fold="' + name + '"]');
+
+  // Marks a table's rows past the first FOLD with cdf-past (an expanded row's detail row goes with it), and notes on
+  // its button how many rows that is. The styles hide those rows only on a phone or a touch screen, and only while
+  // the table's wrapper is cdf-folded (see showFold).
+  function foldRows(tbody, name) {
+    let n = 0;
+    [...tbody.rows].forEach((tr) => {
+      if (!tr.classList.contains('cdf-detailrow')) n++;
+      tr.classList.toggle('cdf-past', n > FOLD);
+    });
+    const btn = foldButton(name);
+    if (btn) btn.dataset.more = String(Math.max(0, n - FOLD));
+    showFold(name);
+  }
+
+  // Folds or unfolds the table drawn as `name`, as state.unfolded says, and words its button: "Show 23 more RFPs",
+  // then "Show fewer". The button is hidden while the table has no more than FOLD rows.
+  function showFold(name) {
+    const btn = foldButton(name);
+    const tbody = document.querySelector('tbody[data-draw="' + name + '"]');
+    const wrap = tbody && tbody.closest('.cdf-table-wrap');
+    const more = btn ? Number(btn.dataset.more) || 0 : 0;
+    const open = state.unfolded.has(name);
+    if (wrap) wrap.classList.toggle('cdf-folded', more > 0 && !open);
+    if (!btn) return;
+    btn.hidden = more === 0;
+    btn.textContent = open ? 'Show fewer' : 'Show ' + plural(more, 'more ' + btn.dataset.noun);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  // A table's drawing for dash.draw: `fn` draws its rows; then, if `label` is set, its cells get their column
+  // headings (labelCells), and its rows are marked for folding (foldRows).
+  const tableDraw = (name, label, fn) => (tbody) => {
+    fn(tbody);
+    if (label) labelCells(tbody);
+    foldRows(tbody, name);
+  };
+
+  // "Show N more" and "Show fewer". After "Show fewer" the rows above the button are gone, so if the table's panel now
+  // starts above the window, the page scrolls back to its top.
+  document.querySelectorAll('.cdf-fold').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const name = btn.dataset.fold;
+      if (state.unfolded.has(name)) state.unfolded.delete(name); else state.unfolded.add(name);
+      showFold(name);
+      const panel = btn.closest('.cdf-panel');
+      if (!state.unfolded.has(name) && panel && panel.getBoundingClientRect().top < 0) {
+        panel.scrollIntoView({ behavior: scrollMode(), block: 'start' });
+      }
+    });
+  });
+
   // Milestones approved but unpaid, then those in a vote; the largest amount first in each.
-  dash.draw('waiting-table', (tbody) => {
+  dash.draw('waiting-table', tableDraw('waiting-table', true, (tbody) => {
     const d = dash.data('milestones');
     if (!tableReady(tbody, d, 4)) return;
     const order = { accepted: 0, voting: 1 };
@@ -897,7 +971,7 @@
       return tr;
     }));
     if (!rows.length) emptyRow(tbody, 4, 'Nothing is waiting.');
-  });
+  }));
 
   // How many payments the payments table lists until "Show all payments" is pressed (its other button says 12 too).
   const LATEST_PAYMENTS = 12;
@@ -927,7 +1001,7 @@
   }
 
   // The latest payments, newest first, or all of them after "Show all payments".
-  dash.draw('payments-table', (tbody) => {
+  dash.draw('payments-table', tableDraw('payments-table', true, (tbody) => {
     const d = dash.data('payments');
     if (!tableReady(tbody, d, 4)) return;
     const all = d.data.slice().sort((a, b) => byPayAt(b, a));
@@ -949,7 +1023,7 @@
     }));
     if (!rows.length) emptyRow(tbody, 4, 'No payments yet.');
     showPayButtons(all.length > LATEST_PAYMENTS);
-  });
+  }));
 
   // "Show all payments" and "Show the latest 12": only one of the two shows at a time.
   [payMore, payLess].filter(Boolean).forEach((b) => {
@@ -976,7 +1050,7 @@
     const tr = el('tr', 'cdf-detailrow');
     const td = el('td');
     td.colSpan = 6;
-    const wrap = el('div', 'cdf-detailwrap cdf-rpwrap');
+    const wrap = el('div', 'cdf-detailwrap');
     const props = r.proposals || [];
     const gprs = r.grant_prs || [];
     // One line: the PR link, a title over a smaller line, and what sits at the right.
@@ -1023,7 +1097,7 @@
 
   // Every RFP in number order, with the proposals open against it and the grants it has produced. A row with any
   // opens onto its detail row by click, Enter or Space; data from before the lists were added draws plain rows.
-  dash.draw('rfp-table', (tbody) => {
+  dash.draw('rfp-table', tableDraw('rfp-table', true, (tbody) => {
     const d = dash.data('rfps');
     if (!tableReady(tbody, d, 6)) return;
     const gd = dash.data('grants');
@@ -1087,7 +1161,7 @@
       const back = [...tbody.querySelectorAll('tr.cdf-grow')].find((x) => x.dataset.key === k);
       if (back) back.focus({ preventScroll: true });
     }
-  });
+  }));
 
   // ---------- Per-grant ledger (rows expand) ----------
 
@@ -1176,7 +1250,7 @@
   }
 
   // Every grant (or those the search or a team bar picked), each row opening onto its detail row by click, Enter or Space.
-  dash.draw('ledger', (tbody) => {
+  dash.draw('ledger', tableDraw('ledger', true, (tbody) => {
     const d = dash.data('grants');
     if (!tableReady(tbody, d, 8)) return;
     const md = dash.data('milestones');
@@ -1238,7 +1312,7 @@
       const back = [...tbody.querySelectorAll('tr.cdf-grow')].find((x) => x.dataset.key === k);
       if (back) back.focus({ preventScroll: true });
     }
-  });
+  }));
 
   // How many grants the ledger lists, out of all of them.
   dash.draw('grants-count', (node) => {
@@ -1310,7 +1384,7 @@
 
   // One row per proposal or milestone put to a vote: what was voted on, its result, the share in favour against the
   // threshold, the counts (naming the voters on hover or focus) and the date of GitVote's latest comment.
-  dash.draw('votes-table', (tbody) => {
+  dash.draw('votes-table', tableDraw('votes-table', false, (tbody) => {
     const d = dash.data('votes');
     if (!tableReady(tbody, d, 8)) return;
     const rows = filteredVotes(d.data);
@@ -1395,7 +1469,7 @@
       return tr;
     }));
     if (!rows.length) emptyRow(tbody, 8, d.data.length ? 'No votes match.' : 'No votes yet.');
-  });
+  }));
 
   // How many votes the table lists, out of all of them.
   dash.draw('votes-count', (node) => {

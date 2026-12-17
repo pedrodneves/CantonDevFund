@@ -141,28 +141,32 @@
     </section>
   </div>
 
-  <!-- What is waiting on the fund, and the latest payments. -->
-  <div class="cdf-row">
+  <!-- What is waiting on the fund, and the latest payments: side by side only where each table fits its card. -->
+  <div class="cdf-row cdf-row-tables">
     <section class="cdf-panel" id="waiting-list">
       <h2>Waiting on the fund</h2>
       <p class="cdf-note">Delivered milestones that are approved but unpaid, or in a vote now.</p>
       <div class="cdf-table-wrap cdf-scroll">
-        <table class="cdf-ltable">
+        <table class="cdf-ltable cdf-wtable">
           <thead><tr><th>Grant</th><th>Milestone</th><th>Status</th><th class="r">CC</th></tr></thead>
           <tbody data-draw="waiting-table"></tbody>
         </table>
       </div>
+      <!-- On a phone or a touch screen a long table lists its first rows; this button shows the rest (dashboard.js). -->
+      <button type="button" class="cdf-btn cdf-fold" data-fold="waiting-table" data-noun="milestone" hidden></button>
     </section>
     <section class="cdf-panel" id="payments">
       <h2>Latest payments</h2>
       <p class="cdf-note">On-chain payments from the fund, newest first. A test transfer is the small first payment, usually 10 CC, that checks the grantee’s wallet; it counts toward the milestone.</p>
       <div class="cdf-table-wrap cdf-scroll">
-        <table class="cdf-ltable">
+        <table class="cdf-ltable cdf-ptable">
           <thead><tr><th>Date</th><th>Grant</th><th>Milestone</th><th class="r">CC</th></tr></thead>
           <tbody data-draw="payments-table"></tbody>
         </table>
       </div>
-      <!-- dashboard.js shows one of these buttons at a time; the table lists the latest 12 payments at first. -->
+      <button type="button" class="cdf-btn cdf-fold" data-fold="payments-table" data-noun="payment" hidden></button>
+      <!-- dashboard.js shows one of these buttons at a time; the table lists the latest 12 payments at first. On a phone
+           or a touch screen they show once the button above has shown all the rows. -->
       <button type="button" class="cdf-btn" id="pay-more">Show all payments</button>
       <button type="button" class="cdf-btn" id="pay-less" hidden>Show the latest 12</button>
     </section>
@@ -172,11 +176,12 @@
     <h2>RFP coverage</h2>
     <p class="cdf-note">Each request for proposals, with the proposals open against it and the grants it has produced. Click a row to list them; each name opens the Foundation’s Proposal Lifecycle Board, filtered to that RFP’s label.</p>
     <div class="cdf-table-wrap">
-      <table class="cdf-ltable cdf-wide">
+      <table class="cdf-ltable cdf-wide cdf-rtable">
         <thead><tr><th class="r">#</th><th>RFP</th><th>Area</th><th class="r">Open proposals</th><th class="r">Grants</th><th>Status</th></tr></thead>
         <tbody data-draw="rfp-table"></tbody>
       </table>
     </div>
+    <button type="button" class="cdf-btn cdf-fold" data-fold="rfp-table" data-noun="RFP" hidden></button>
     <p class="cdf-foot-note">Grants approved before proposals were labelled with an RFP aren't counted against one.</p>
   </section>
 
@@ -197,7 +202,7 @@
       <span class="cdf-count" data-draw="grants-count" aria-live="polite"></span>
     </div>
     <div class="cdf-table-wrap">
-      <table class="cdf-ltable cdf-wide">
+      <table class="cdf-ltable cdf-wide cdf-gtable">
         <thead><tr>
           <th>Organization / proposal</th>
           <th>PR</th>
@@ -211,6 +216,7 @@
         <tbody data-draw="ledger"></tbody>
       </table>
     </div>
+    <button type="button" class="cdf-btn cdf-fold" data-fold="ledger" data-noun="grant" hidden></button>
   </section>
 
   <section class="cdf-panel" id="votes">
@@ -253,6 +259,7 @@
         <tbody data-draw="votes-table"></tbody>
       </table>
     </div>
+    <button type="button" class="cdf-btn cdf-fold" data-fold="votes-table" data-noun="vote" hidden></button>
     <p class="cdf-foot-note">Some proposals and milestones shown here as not passed were approved and paid all the same; the figures above follow what was approved and paid. Votes as of <b data-draw="asof" data-source="build" data-field="votes_built_at">—</b>.</p>
   </section>
 
