@@ -37,11 +37,12 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
    next one, which waits out the `hourly` environment's 55-minute timer; a cron schedule restarts
    the chain if it ever stops, and "Run workflow" builds at once.
 2. **data.json.** `build_data.py` reads the approved grants, milestones, proposals and RFPs from
-   GitHub and the payments from Lighthouse. The workflow refuses to commit a file with no grants,
-   no Lighthouse source, nothing committed, or a fall of more than 20% in grants, committed or
-   paid; the last good file then stays.
+   GitHub and the payments from Lighthouse. `check_data.py` refuses a file with no grants, no
+   Lighthouse source, nothing committed, or a fall of more than 20% in grants, committed or paid;
+   nothing is committed then, and the last good files stay.
 3. **votes.json.** `build_votes.py` keeps the latest GitVote vote on every proposal and milestone.
-   If it fails, or its checks fail, the last good votes.json stays and data.json still updates.
+   If it fails, or `check_votes.py` refuses the file, the last good votes.json stays and data.json
+   still updates.
 4. **dash/.** `make_dash_data.py` turns the two files into one row file per dataset and a
    manifest with each file's size, sha256 and row count. It refuses to write files that disagree
    with the pipeline's own totals; the last files then stay.
@@ -57,7 +58,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | Path | What it is |
 | --- | --- |
 | `index.html` | The page the site opens with: security policy, loading note, skip links, status line. |
-| `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the bar at the top. |
+| `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the bar at the top. It also gives that switch, in `site/dashboard.js`, the functions to change the theme and keep the choice (`window.cdfTheme`). |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
 | `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
@@ -71,6 +72,8 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `scripts/build_data.py` | Builds `data.json`. Its opening comment sets out the sources and counting rules. |
 | `scripts/build_votes.py` | Builds `votes.json`. Its opening comment explains how GitVote comments are read. |
 | `scripts/make_dash_data.py` | Builds `dash/` from `data.json` and `votes.json`. |
+| `scripts/fetch.py` | The HTTP requests of both build scripts: retries, GitHub's REST and GraphQL APIs. |
+| `scripts/check_data.py`, `scripts/check_votes.py` | The hourly build's checks of a new `data.json` and `votes.json` before they are committed. |
 | `.github/workflows/update-data.yml` | The hourly build described above. |
 | `vercel.json` | Vercel's settings for the site: two security headers on every response. |
 | `.vercelignore` | What Vercel leaves out of every deployment: local secrets, the build scripts, the workflow. |
@@ -131,12 +134,17 @@ python3 -m http.server 8000
   can mix them. So a runtime change must keep working with the previous page, and a page change
   that needs a newer runtime must go out after that runtime.
 - **`site/dashboard.js` reaches the runtime only through the `dash` object** (`calc`, `data`,
-  `draw`) and d3; `site/runtime.js` describes them. The page names its logos and the fonts' files
-  by their paths next to `index.html`.
+  `draw`) and d3, and `site/theme.js` only through `window.cdfTheme`; the opening comments of
+  those files describe them. The page names its logos and the fonts' files by their paths next to
+  `index.html`.
+- **A drawing that measures its element's width needs `data-resize` on that element** in
+  `site/dashboard.html`; the runtime redraws only those when a width changes.
 - **The look follows the Canton Foundation theme of wallets.canton.foundation:** its brand colours
   (Canton Black `#030206`, Canton White, Canton Yellow, lilac, purple), the light palette on `#F5F4EF`,
   and IBM Plex. Colours are set as tokens at the top of `site/dashboard.html`'s styles and in its
-  light-theme block; change them there, not in the rules below them.
+  light-theme block; change them there, not in the rules below them. The print block repeats most
+  of the light values, and the page's background is also in `index.html` and `site/theme.js` (the
+  browser's bar colour); change those with them.
 - **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
   `site/runtime.js`. A new dataset needs both.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the

@@ -1,4 +1,16 @@
 <style>
+/* Loading placeholders: parts still waiting for their data have this class (dashboard.js adds and removes it). */
+.dash-skeleton { color: transparent !important; position: relative; }
+.dash-skeleton:empty { background: rgba(213, 165, 227, 0.09); border-radius: 8px; }
+.dash-skeleton:not(:empty)::after {
+  content: ""; position: absolute; left: 0; top: 50%; width: min(3.5em, 100%); height: 0.75em;
+  transform: translateY(-50%); border-radius: 4px; background: rgba(213, 165, 227, 0.16);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dash-skeleton:empty, .dash-skeleton:not(:empty)::after { animation: dash-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes dash-pulse { 50% { opacity: 0.5; } }
+
 /* The Canton Foundation theme, as on wallets.canton.foundation: Canton Black (#030206) with a soft Canton Yellow wash,
    Canton White text, lilac for links and labels, white primary buttons, small yellow diamonds beside section names,
    and IBM Plex Sans with Plex Mono for labels (index.html serves both fonts).
@@ -6,13 +18,16 @@
 .cdf {
   --bg: #030206; --panel: #0D0B14; --panel2: #14111D; --raised: #1B1726;
   --text: #FFFFFC; --muted: rgba(255, 255, 252, 0.74); --slate: rgba(255, 255, 252, 0.58);
-  --purple: #875CFF; --purple-soft: #D5A5E3; --mark: #F3FF97; --chip: rgba(213, 165, 227, 0.14);
+  --purple: #875CFF; --accent: #D5A5E3; --mark: #F3FF97; --chip: rgba(213, 165, 227, 0.14);
   --cta-bg: #FFFFFC; --cta-fg: #030206; --field: rgba(3, 2, 6, 0.6);
   --green: #43d17a; --green-2: #2ea866; --amber: #e0a94a; --blue: #5aa9e6; --red: #fda29b;
   --border: rgba(255, 255, 252, 0.18); --border-soft: rgba(255, 255, 252, 0.10);
   --grid: rgba(255, 255, 252, 0.07); --axis: rgba(255, 255, 252, 0.24); --hover: rgba(255, 255, 252, 0.04);
   --lift: none; --tip-shadow: 0 20px 50px rgba(0, 0, 0, 0.45); --nav-bg: rgba(13, 11, 20, 0.72);
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The room the bar takes at the top of the window: a link to a section stops it this far down, the wide tables'
+     headings stick just under the bar, and dashboard.js marks the section in view from it. */
+  --nav-clear: 84px;
   /* Chart marks: committed in Canton Purple; paid, approved, in vote and failed keep their green, blue, amber and red,
      lightness-matched so they stay apart on the #0D0B14 panel (each at least 3:1 against panel and track). */
   --c-committed: #875CFF; --c-committed-2: #A68BFF; --c-paid: #20ba65; --c-approved: #55a4e1;
@@ -33,7 +48,7 @@
   padding: 12px 20px 36px;
 }
 .cdf *, .cdf *::before, .cdf *::after { box-sizing: border-box; }
-.cdf a { color: var(--purple-soft); text-decoration: none; }
+.cdf a { color: var(--accent); text-decoration: none; }
 .cdf a:not([class]):hover, .cdf a:not([class]):focus-visible { text-decoration: underline; }
 .cdf-page { max-width: 1240px; margin: 0 auto; }
 /* Figures inside text: bold, in the text colour, with digits of even width. */
@@ -63,32 +78,32 @@
 .cdf a.cdf-nav-cta { display: inline-flex; align-items: center; min-height: 38px; padding: 8px 16px; background: #F3FF97; border: 1px solid transparent; border-radius: 999px; color: #030206; font-size: 14px; font-weight: 500; line-height: 1.2; white-space: nowrap; text-decoration: none; }
 .cdf a.cdf-nav-cta::after { content: "\2192"; content: "\2192" / ""; margin-left: 10px; }
 .cdf a.cdf-nav-cta:hover { filter: brightness(1.05); }
-.cdf-nav a:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 2px; }
+.cdf-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* A link to a section stops the section clear of the bar. */
-.cdf [id] { scroll-margin-top: 84px; }
+.cdf [id] { scroll-margin-top: var(--nav-clear); }
 
 /* Header */
 .cdf-header { margin-bottom: 22px; }
 .cdf-header h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; color: var(--text); }
 .cdf-subtitle { margin: 8px 0 0; color: var(--muted); max-width: 780px; line-height: 1.5; font-size: 15px; }
 .cdf-source-pill { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 12.5px; margin-top: 12px; }
-.cdf-source-pill a { color: var(--purple-soft); text-decoration: underline; text-underline-offset: 2px; }
+.cdf-source-pill a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 /* The colour theme switch in the bar, Dark | Light as on the Featured App Status pages: the pressed one is the theme
    shown, filled in the text colour. */
 .cdf-theme { display: flex; flex: none; gap: 2px; padding: 3px; border: 1px solid var(--border-soft); border-radius: 999px; }
 .cdf-theme button { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px; background: transparent; border: 0; border-radius: 999px; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 0.2s, color 0.2s; }
 .cdf-theme button:hover { color: var(--text); }
 .cdf-theme button[aria-pressed="true"] { background: var(--text); color: var(--bg); cursor: default; }
-.cdf-theme button:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 1px; }
+.cdf-theme button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cdf-theme svg { display: block; width: 14px; height: 14px; }
 
-/* Headline: committed vs paid */
+/* Headline: committed vs paid. The fill is the dark theme's green in every theme and in print, under its dark label. */
 .cdf-headline { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-bottom: 18px; }
 .cdf-bigbar { background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 24px; min-width: 0; box-shadow: var(--lift); }
 .cdf-lab { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
 .cdf-progress { position: relative; min-height: 46px; }
 .cdf-progress-track { position: relative; height: 46px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
-.cdf-progress-fill { position: relative; height: 100%; display: flex; align-items: center; padding-left: 16px; white-space: nowrap; background: linear-gradient(90deg, var(--green), var(--green-2)); color: #03110a; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+.cdf-progress-fill { position: relative; height: 100%; display: flex; align-items: center; padding-left: 16px; white-space: nowrap; background: linear-gradient(90deg, #43d17a, #2ea866); color: #03110a; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
 .cdf-progress-fill.cdf-out { padding-left: 0; }
 .cdf-progress-fill.cdf-out > .cdf-progress-val { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); color: var(--green); }
 .cdf-progress-pct { position: absolute; right: 16px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -100,7 +115,7 @@
 .cdf-box .cdf-n, .cdf-vstat .cdf-n { font-size: 26px; }
 .cdf-n.cdf-g { color: var(--green); }
 .cdf-n.cdf-a { color: var(--amber); }
-.cdf-n.cdf-p { color: var(--purple-soft); }
+.cdf-n.cdf-p { color: var(--accent); }
 .cdf-n.cdf-r { color: var(--red); }
 .cdf-l { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
 
@@ -113,7 +128,7 @@
 .cdf-panel { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 24px; padding: 24px; margin-bottom: 18px; min-width: 0; box-shadow: var(--lift); }
 .cdf-row > .cdf-panel { margin-bottom: 0; }
 /* A section's name: small capitals in Plex Mono, in lilac, after a small diamond in Canton Yellow. */
-.cdf-panel h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--purple-soft); }
+.cdf-panel h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }
 .cdf-panel h2::before { content: ""; flex: none; width: 6px; height: 6px; transform: rotate(45deg); background: var(--mark); }
 .cdf-panel h3 { margin: 22px 0 6px; font-family: var(--mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--slate); }
 .cdf-note { margin: 0 0 16px; color: var(--slate); font-size: 13px; line-height: 1.5; }
@@ -157,11 +172,11 @@
 .cdf-lb { fill: var(--muted); font-size: 12px; font-family: inherit; }
 .cdf-vl { fill: var(--text); font-size: 12px; font-weight: 700; font-family: inherit; font-variant-numeric: tabular-nums; }
 .cdf-vl.cdf-vl-g { fill: var(--green); }
-.cdf-vl.cdf-vl-p { fill: var(--purple-soft); }
+.cdf-vl.cdf-vl-p { fill: var(--accent); }
 .cdf-cross { stroke: var(--axis); stroke-width: 1; }
 .cdf-click { cursor: pointer; }
 .cdf-chart .cdf-hit { outline: none; }
-.cdf-chart .cdf-hit:focus-visible { stroke: var(--purple-soft); stroke-width: 2px; }
+.cdf-chart .cdf-hit:focus-visible { stroke: var(--accent); stroke-width: 2px; }
 .cdf-seg:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .cdf-empty { margin: 0; padding: 20px 0; color: var(--slate); font-size: 13px; }
 
@@ -181,7 +196,7 @@
 .cdf-ltable tbody td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
 .cdf-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Number colours: c committed, d paid or votes for, r remaining or waiting, x votes against, z muted (a zero, a count not given, an RFP's number); v, on abstain counts, has no rule and keeps the text colour. */
-.cdf-num.c { color: var(--purple-soft); }
+.cdf-num.c { color: var(--accent); }
 .cdf-num.d { color: var(--green); font-weight: 700; }
 .cdf-num.r { color: var(--amber); }
 .cdf-num.x { color: var(--red); }
@@ -189,12 +204,12 @@
 .cdf-org { font-weight: 700; }
 .cdf-nm { margin-top: 1px; color: var(--slate); font-size: 11.5px; line-height: 1.35; }
 .cdf-date { color: var(--slate); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cdf-pr { color: var(--purple-soft); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cdf-pr { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .cdf-pr:hover { text-decoration: underline; }
 .cdf-grow { cursor: pointer; }
 .cdf-grow:hover > td, .cdf-grow:focus-visible > td { background: var(--hover); }
-.cdf-grow:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: -2px; }
-.cdf-caret { display: inline-block; width: 10px; margin-right: 6px; color: var(--purple-soft); font-size: 11px; }
+.cdf-grow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cdf-caret { display: inline-block; width: 10px; margin-right: 6px; color: var(--accent); font-size: 11px; }
 .cdf-pctcell { min-width: 104px; white-space: nowrap; }
 .cdf-pctcell .cdf-lbl, .cdf-tallycell .cdf-lbl { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .cdf-minibar { height: 6px; margin-top: 4px; overflow: hidden; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 3px; }
@@ -213,7 +228,7 @@
 .cdf-detailwrap { padding: 14px 18px; }
 .cdf-dtitle { margin: 4px 0 10px; color: var(--slate); font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
 .cdf-dmeta { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
-.cdf-dmeta b { color: var(--purple-soft); }
+.cdf-dmeta b { color: var(--accent); }
 .cdf-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 /* Buttons, as on the Canton Foundation sites: pill-shaped; the primary one filled in the text colour, the others outlined. */
 .cdf-linkbtn { padding: 7px 14px; background: transparent; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
@@ -229,10 +244,10 @@
 .cdf-txrow { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
 .cdf-txrow:last-child { border-bottom: none; }
 .cdf-txrow .cdf-date { color: var(--muted); }
-.cdf-txlabel { overflow: hidden; color: var(--purple-soft); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.cdf-txlabel { overflow: hidden; color: var(--accent); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .cdf-amt { color: var(--green); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cdf-txsrc { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.cdf a.cdf-txsrc { color: var(--purple-soft); }
+.cdf a.cdf-txsrc { color: var(--accent); }
 .cdf-lh { color: var(--green); font-weight: 700; text-transform: none; letter-spacing: 0; }
 .cdf-notx { color: var(--slate); font-size: 12.5px; }
 
@@ -244,11 +259,11 @@
 .cdf-select { -webkit-appearance: none; appearance: none; padding-right: 40px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23a3a2a3' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; }
 .cdf-select option { background: var(--panel); color: var(--text); }
 .cdf-input:hover, .cdf-select:hover { border-color: var(--slate); }
-.cdf-input:focus-visible, .cdf-select:focus-visible { border-color: var(--purple-soft); outline: 2px solid var(--purple-soft); outline-offset: 1px; }
+.cdf-input:focus-visible, .cdf-select:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
 .cdf-count { color: var(--slate); font-size: 13px; }
 .cdf-btn { margin-top: 12px; padding: 8px 16px; background: transparent; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .cdf-btn:hover { background: var(--hover); border-color: var(--text); }
-.cdf-btn:focus-visible { outline: 2px solid var(--purple-soft); outline-offset: 2px; }
+.cdf-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cdf-btn[hidden] { display: none; }
 
 /* When the figures were read */
@@ -262,7 +277,7 @@
 .cdf-scroll.cdf-tall { max-height: 640px; }
 .cdf-ltable.cdf-vtable { min-width: 960px; }
 .cdf-vote { min-width: 300px; }
-.cdf-kind { display: inline-block; margin-right: 8px; padding: 2px 8px; vertical-align: 1px; background: var(--chip); border-radius: 999px; color: var(--purple-soft); font-family: var(--mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+.cdf-kind { display: inline-block; margin-right: 8px; padding: 2px 8px; vertical-align: 1px; background: var(--chip); border-radius: 999px; color: var(--accent); font-family: var(--mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
 .cdf-vtitle { font-weight: 600; }
 .cdf-tallycell { min-width: 140px; white-space: nowrap; }
 #votes { position: relative; } /* holds the vote counts' tooltip, outside the scrolling table */
@@ -327,7 +342,7 @@
 /* Where the wide tables fit, their wrapper is no scroll box, so their headings stick to the top of the window. */
 @container (min-width: 940px) {
   .cdf-table-wrap:not(.cdf-scroll) { overflow: visible; }
-  .cdf-table-wrap:not(.cdf-scroll) .cdf-ltable thead th { top: 76px; } /* under the bar */
+  .cdf-table-wrap:not(.cdf-scroll) .cdf-ltable thead th { top: calc(var(--nav-clear) - 8px); } /* under the bar */
 }
 /* 480px or narrower: the theme switch shows its icons only (the words stay for screen readers), and the button is
    smaller; at 400px or narrower the logo shows only its C. */
@@ -347,16 +362,18 @@
   .cdf { padding: 12px 14px 28px; }
 }
 /* Light theme, from the device's light setting or the switch in the header: the root element then has
-   data-cdf-theme="light" (set by dashboard.js, and by site/theme.js before the page first paints). The Canton Foundation
+   data-cdf-theme="light" (site/theme.js sets it). The Canton Foundation
    light palette: the same brand colours on #F5F4EF and Canton White cards with a soft shadow, a deeper purple (#6A3FE0)
    for links and labels since lilac is too pale on white, purple diamonds since yellow vanishes on white, black primary
    buttons, the chart fills darkened until they read on white, and the logo with dark lines. Text passes 4.5:1.
-   Screen only: printing keeps its own palette, below. */
+   Screen only: printing keeps its own palette, below, which shares most of these values; change both together. */
 @media screen {
+  [data-cdf-theme="light"] .dash-skeleton:empty { background: rgba(106, 63, 224, 0.08); }
+  [data-cdf-theme="light"] .dash-skeleton:not(:empty)::after { background: rgba(106, 63, 224, 0.14); }
   :root[data-cdf-theme="light"] .cdf {
     --bg: #F5F4EF; --panel: #FFFFFC; --panel2: #F1F0EA; --raised: #FFFFFC;
     --text: #030206; --muted: rgba(3, 2, 6, 0.74); --slate: rgba(3, 2, 6, 0.62);
-    --purple: #6A3FE0; --purple-soft: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
+    --purple: #6A3FE0; --accent: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
     --cta-bg: #030206; --cta-fg: #FFFFFC; --field: #FFFFFC;
     --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #B42318;
     --border: rgba(3, 2, 6, 0.20); --border-soft: rgba(3, 2, 6, 0.10);
@@ -368,7 +385,6 @@
       radial-gradient(90vw 70vh at 10% -10%, rgba(243, 255, 151, 0.55), transparent 70%),
       linear-gradient(165deg, rgba(243, 255, 151, 0.32) 0%, rgba(243, 255, 151, 0.16) 14%, rgba(243, 255, 151, 0.05) 26%, transparent 32%);
   }
-  [data-cdf-theme="light"] .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   [data-cdf-theme="light"] .cdf-seg-vote, [data-cdf-theme="light"] .cdf-seg-failed { color: #ffffff; }
   [data-cdf-theme="light"] .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
   [data-cdf-theme="light"] .cdf-pill-open, [data-cdf-theme="light"] .cdf-pill-closed { background: rgba(3, 2, 6, 0.05); border-color: rgba(3, 2, 6, 0.25); }
@@ -376,11 +392,16 @@
   [data-cdf-theme="light"] .cdf-logo.cdf-logo-onlight { display: block; }
   [data-cdf-theme="light"] .cdf-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23656467' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 }
-/* Print: dark ink on white paper, every table at full length, the definitions open. */
+/* Print: dark ink on white paper, every table at full length, the definitions open. Most colours are the light theme's,
+   above; change both together. */
 @media print {
+  /* Keep each chart with its heading; tables longer than a page still break. */
+  .cdf-bigbar, .cdf-box, .cdf-metric, .cdf-vstat { break-inside: avoid; }
+  .cdf-panel:not(:has(table)) { break-inside: avoid; }
+  .cdf-panel > h2, .cdf-panel > .cdf-note { break-after: avoid; }
   .cdf {
     --panel: #ffffff; --panel2: #F1F0EA; --raised: #ffffff; --text: #030206; --muted: rgba(3, 2, 6, 0.74); --slate: rgba(3, 2, 6, 0.62);
-    --purple: #6A3FE0; --purple-soft: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
+    --purple: #6A3FE0; --accent: #6A3FE0; --mark: #875CFF; --chip: rgba(106, 63, 224, 0.09);
     --green: #107c44; --green-2: #1c9a57; --amber: #8a5a00; --blue: #2f6fae; --red: #B42318;
     --border: rgba(3, 2, 6, 0.20); --border-soft: rgba(3, 2, 6, 0.10); --grid: rgba(3, 2, 6, 0.07); --axis: rgba(3, 2, 6, 0.25); --hover: transparent;
     --lift: none;
@@ -389,7 +410,6 @@
     background: #ffffff;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .cdf-progress-fill { background: linear-gradient(90deg, #43d17a, #2ea866); }
   .cdf-seg-vote, .cdf-seg-failed { color: #ffffff; }
   .cdf-pill-failed { background: rgba(180, 35, 24, 0.10); border-color: rgba(180, 35, 24, 0.4); }
   .cdf-logo.cdf-logo-ondark { display: none; }
@@ -451,7 +471,7 @@
   <section class="cdf-headline" id="headline" aria-label="Committed and paid">
     <div class="cdf-bigbar">
       <div class="cdf-lab">Committed vs. paid (all grants)</div>
-      <div class="cdf-progress dash-skeleton" id="progress" data-draw="progress"></div>
+      <div class="cdf-progress dash-skeleton" id="progress" data-draw="progress" data-resize></div>
       <div class="cdf-bigbar-foot">
         <span>Paid <b data-draw="val" data-fmt="full" data-source="totals" data-field="paid" data-row="0">—</b> CC</span>
         <span>Committed <b data-draw="val" data-fmt="full" data-source="totals" data-field="committed" data-row="0">—</b> CC</span>
@@ -494,12 +514,12 @@
         <span><i class="cdf-sw cdf-sw-line"></i>Committed</span>
         <span><i class="cdf-sw cdf-sw-line cdf-sw-paid"></i>Paid</span>
       </div>
-      <div class="cdf-chart dash-skeleton" id="over-time-chart" data-draw="over-time"></div>
+      <div class="cdf-chart dash-skeleton" id="over-time-chart" data-draw="over-time" data-resize></div>
     </section>
     <section class="cdf-panel" id="monthly">
       <h2>Paid by month</h2>
       <p class="cdf-note">On-chain payouts in each calendar month, test transfers included.</p>
-      <div class="cdf-chart dash-skeleton" id="monthly-chart" data-draw="monthly"></div>
+      <div class="cdf-chart dash-skeleton" id="monthly-chart" data-draw="monthly" data-resize></div>
     </section>
   </div>
 
@@ -508,7 +528,7 @@
     <section class="cdf-panel" id="milestones">
       <h2>Milestones by status</h2>
       <p class="cdf-note">Every milestone that has a GitHub issue, by where it stands now. Grants with no milestone issues yet aren't counted.</p>
-      <div class="cdf-chart cdf-mid dash-skeleton" id="ms-chart" data-draw="ms-status"></div>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="ms-chart" data-draw="ms-status" data-resize></div>
       <p class="cdf-foot-note">Lateness isn't shown: milestone due dates are free text in the proposals, so they can't be tracked yet.</p>
     </section>
     <section class="cdf-panel" id="proposals">
@@ -522,7 +542,7 @@
       </div>
       <p class="cdf-foot-note"><b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=open_over_90_days" data-field="value">—</b> open proposals have waited more than 90 days.</p>
       <h3 id="approval-speed">Median days to approval, by quarter approved</h3>
-      <div class="cdf-chart cdf-mid dash-skeleton" id="speed-chart" data-draw="speed"></div>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="speed-chart" data-draw="speed" data-resize></div>
     </section>
   </div>
 
@@ -535,13 +555,13 @@
         <span><i class="cdf-sw cdf-sw-committed"></i>Committed</span>
         <span><i class="cdf-sw cdf-sw-paid"></i>Paid</span>
       </div>
-      <div class="cdf-chart dash-skeleton" id="teams-chart" data-draw="teams"></div>
+      <div class="cdf-chart dash-skeleton" id="teams-chart" data-draw="teams" data-resize></div>
       <p class="cdf-foot-note">The top 3 teams hold <b data-draw="val" data-fmt="pct" data-source="top3_share">—</b> of all committed CC. <b data-draw="val" data-fmt="num" data-source="totals" data-field="repeat_teams" data-row="0">—</b> of <b data-draw="val" data-fmt="num" data-source="totals" data-field="teams" data-row="0">—</b> teams have more than one grant.</p>
     </section>
     <section class="cdf-panel" id="teams-growth">
       <h2>Teams funded over time</h2>
       <p class="cdf-note">Teams with at least one approved grant at each month end, and on the latest day in the data.</p>
-      <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth"></div>
+      <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth" data-resize></div>
     </section>
   </div>
 

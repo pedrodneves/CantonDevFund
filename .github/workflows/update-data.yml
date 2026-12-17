@@ -93,59 +93,12 @@ jobs:
           set -euo pipefail
           rm -f data.new.json          # never reuse a stale temp file
           python3 scripts/build_data.py --out data.new.json
-          echo "--- data.json summary ---"
-          python3 - <<'PY'
-          # A few headline figures, for the run's log.
-          import json
-          d = json.load(open("data.new.json"))
-          print("generated_at:", d.get("generated_at"))
-          print("disbursement_source:", d.get("disbursement_source"))
-          print("committed:", f"{d.get('headline_committed',0):,.0f}")
-          print("disbursed:", f"{d.get('headline_disbursed',0):,.0f}")
-          print("n_tx:", d.get("n_tx"))
-          PY
 
-      # Refuse data that looks broken: the step fails, so nothing is committed and
-      # data.json, votes.json and dash/ keep their last good files.
+      # Print the headline figures and refuse data that looks broken (scripts/check_data.py
+      # lists the rules): the step fails, so nothing is committed and data.json, votes.json
+      # and dash/ keep their last good files.
       - name: Validate data.json
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, sys
-          d = json.load(open("data.new.json"))
-          n = len(d.get("grants", []))
-          if n == 0:
-              print("::error::generator produced 0 grants"); sys.exit(1)
-          if not d.get("disbursement_source"):
-              print("::error::data is not from the Lighthouse generator "
-                    "(no disbursement_source) - refusing to commit"); sys.exit(1)
-          if not d.get("headline_committed", 0) > 0:
-              print("::error::committed is 0 - proposal headers did not parse"); sys.exit(1)
-          # A sudden fall usually means an upstream format change, not real data:
-          # keep the last good file and fail loudly instead.
-          if os.path.exists("data.json"):
-              old = json.load(open("data.json"))
-              for key in ("n_grants", "headline_committed", "headline_disbursed"):
-                  was, now = old.get(key) or 0, d.get(key) or 0
-                  if was and now < was * 0.8:
-                      print(f"::error::{key} fell from {was:,.0f} to {now:,.0f} (more than 20%) - refusing to commit")
-                      sys.exit(1)
-          # Show what the feed held, and flag payouts recorded on GitHub that
-          # the feed has no minted payment for.
-          print("Lighthouse:", json.dumps(d.get("lighthouse")))
-          s = d.get("summary") or {}
-          print(f"Issued, not minted: {s.get('issued_not_minted', 0):,.0f} CC; "
-                f"expired or withdrawn: {s.get('closed_unpaid', 0):,.0f} CC; "
-                f"payments without a grant: {len(d.get('unmatched_payments') or [])}")
-          rec = d.get("reconciliation") or {}
-          miss = rec.get("missing_from_feed") or []
-          if miss:
-              print(f"::warning::{len(miss)} payouts recorded on GitHub have no minted payment in the Lighthouse feed "
-                    f"(about {rec.get('missing_amount_scheduled', 0):,.0f} CC scheduled): "
-                    + ", ".join(f"#{m['issue']} {m['date']} ({m['in_feed']})" for m in miss[:40]))
-          print(f"OK: {n} grants, {d.get('n_tx',0)} payments, "
-                f"disbursed {d.get('headline_disbursed',0):,.0f}")
-          PY
+        run: python3 scripts/check_data.py data.new.json data.json
 
       # ---- Votes (votes.json): GitVote tallies from PRs + milestone issues ----
       # A votes failure must not hold back data.json: both votes steps may fail
@@ -160,56 +113,14 @@ jobs:
           set -euo pipefail
           rm -f votes.new.json
           python3 scripts/build_votes.py --out votes.new.json
-          echo "--- votes.json summary ---"
-          python3 - <<'PY'
-          # The counts, for the run's log.
-          import json
-          d = json.load(open("votes.new.json"))
-          print("generated_at:", d.get("generated_at"))
-          print("total:", d.get("n_votes"),
-                "| in progress:", d.get("n_in_progress"),
-                "| passed:", d.get("n_passed"),
-                "| failed:", d.get("n_failed"),
-                "| votes held incl. re-votes:", d.get("n_rounds"))
-          PY
 
+      # Print the counts and refuse votes that look broken (scripts/check_votes.py lists the
+      # rules); the commit step then keeps the last good votes.json.
       - name: Validate votes.json
         id: votes_validate
         if: steps.votes_build.outcome == 'success'
         continue-on-error: true
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          # Refuse votes that look broken; the commit step then keeps the last good votes.json.
-          import json, os, sys
-          def fail(msg):
-              print(f"::error::votes.json: {msg} - keeping the last good votes.json"); sys.exit(1)
-          d = json.load(open("votes.new.json"))
-          votes = d.get("votes")
-          if not isinstance(votes, list) or not votes:
-              fail("no votes")
-          n = len(votes)
-          by = {s: sum(1 for v in votes if v.get("status") == s) for s in ("in_progress", "passed", "failed")}
-          if sum(by.values()) != n:
-              fail("a vote has an unknown status")
-          if [d.get(k) for k in ("n_votes", "n_in_progress", "n_passed", "n_failed")] != \
-                  [n, by["in_progress"], by["passed"], by["failed"]]:
-              fail("the totals do not match the votes listed")
-          for v in votes:
-              if not (v.get("title") and v.get("url") and isinstance(v.get("number"), int)
-                      and all(isinstance(v.get(k), (int, float)) for k in ("favor", "against", "threshold"))):
-                  fail(f"malformed record for #{v.get('number')}")
-          # Votes in favour but 0% in favour means GitVote changed its wording again.
-          zero = [v["number"] for v in votes if (v.get("counts") or {}).get("favor", 0) > 0 and not v["favor"] > 0]
-          if zero:
-              fail(f"{len(zero)} votes show votes in favour but 0% in favour: {zero[:20]}")
-          # A sudden fall usually means a format or API change, not real data.
-          if os.path.exists("votes.json"):
-              was = json.load(open("votes.json")).get("n_votes") or 0
-              if was and n < was * 0.8:
-                  fail(f"vote count fell from {was} to {n} (more than 20%)")
-          print(f"OK: {n} votes ({by['in_progress']} in progress, {by['passed']} passed, {by['failed']} failed)")
-          PY
+        run: python3 scripts/check_votes.py votes.new.json votes.json
 
       # ---- Commit data.json, and votes.json when both votes steps passed ----
       - name: Commit if changed

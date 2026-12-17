@@ -15,7 +15,7 @@
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The browser's own bar colour: Canton Black, or #F5F4EF on the light theme (site/theme.js and dashboard.js set it). -->
+<!-- The browser's own bar colour: Canton Black, or #F5F4EF on the light theme (site/theme.js sets it). -->
 <meta name="theme-color" content="#030206">
 <link rel="preload" href="site/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" href="favicon.png">
@@ -29,20 +29,11 @@
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 700; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); }
+  /* The page's background, Canton Black, or #F5F4EF on the light theme (below): the same colours as --bg in
+     site/dashboard.html and the bar colours in site/theme.js. */
   :root { color-scheme: dark; }
   html, body { margin: 0; background: #030206; }
   #dash-root { padding-bottom: 56px; }
-  /* Loading placeholders: the page marks parts that are still loading with this class. */
-  .dash-skeleton { color: transparent !important; position: relative; }
-  .dash-skeleton:empty { background: rgba(213, 165, 227, 0.09); border-radius: 8px; }
-  .dash-skeleton:not(:empty)::after {
-    content: ""; position: absolute; left: 0; top: 50%; width: min(3.5em, 100%); height: 0.75em;
-    transform: translateY(-50%); border-radius: 4px; background: rgba(213, 165, 227, 0.16);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .dash-skeleton:empty, .dash-skeleton:not(:empty)::after { animation: dash-pulse 1.6s ease-in-out infinite; }
-  }
-  @keyframes dash-pulse { 50% { opacity: 0.5; } }
   .dash-note {
     max-width: 1240px; margin: 0 auto; padding: 40px 20px; color: rgba(255, 255, 252, 0.74);
     font: 15px/1.5 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -69,14 +60,12 @@
   @media screen {
     :root[data-cdf-theme="light"] { color-scheme: light; }
     :root[data-cdf-theme="light"], :root[data-cdf-theme="light"] body { background: #F5F4EF; }
-    [data-cdf-theme="light"] .dash-skeleton:empty { background: rgba(106, 63, 224, 0.08); }
-    [data-cdf-theme="light"] .dash-skeleton:not(:empty)::after { background: rgba(106, 63, 224, 0.14); }
     [data-cdf-theme="light"] .dash-note { color: rgba(3, 2, 6, 0.74); }
     [data-cdf-theme="light"] .dash-note h1 { color: #030206; }
     [data-cdf-theme="light"] .dash-note a { color: #6A3FE0; }
     [data-cdf-theme="light"] .dash-skip a { border-color: rgba(3, 2, 6, 0.20); background: #FFFFFC; color: #030206; }
   }
-  /* Printing: dark text on white, and page breaks kept out of the dashboard's charts (its cdf- classes). */
+  /* Printing: dark text on white. The dashboard's own print rules are in site/dashboard.html. */
   @media print {
     :root { color-scheme: light; }
     html, body { background: #fff; }
@@ -84,10 +73,6 @@
     .dash-note { color: #030206; }
     .dash-note a { color: #6A3FE0; }
     .dash-skip { display: none; }
-    /* Keep each chart with its heading; tables longer than a page still break. */
-    .cdf-bigbar, .cdf-box, .cdf-metric, .cdf-vstat { break-inside: avoid; }
-    .cdf-panel:not(:has(table)) { break-inside: avoid; }
-    .cdf-panel > h2, .cdf-panel > .cdf-note { break-after: avoid; }
   }
 </style>
 <!-- Without JavaScript the loading note would never go, so it is hidden; the note below explains. -->
