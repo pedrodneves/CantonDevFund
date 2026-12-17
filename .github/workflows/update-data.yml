@@ -2,7 +2,7 @@
 #   wait   (runs queued by the chain only) holds the run until about an hour has passed
 #   build  rebuilds data.json (scripts/build_data.py), votes.json (scripts/build_votes.py)
 #          and the dashboard's files in dash/ (scripts/make_dash_data.py), checks them,
-#          and commits what changed to the branch; GitHub Pages serves them from main
+#          and commits what changed to the branch; Vercel deploys every push to main
 #   next   (main only) queues the next run, so each run starts the next one an hour
 #          later (the chain)
 # A separate scheduled task copies each dash/ build from main into the second copy of

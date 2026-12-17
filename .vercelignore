@@ -1,0 +1,8 @@
+# Files Vercel leaves out of every deployment, from Git or from a manual `vercel deploy`.
+# Local secrets: .env.local holds the Lighthouse key and must never be uploaded.
+.env*
+__pycache__/
+*.pyc
+# The hourly build runs in GitHub Actions, not on Vercel, so its code is not part of the site.
+.github/
+scripts/

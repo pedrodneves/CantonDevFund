@@ -4,7 +4,7 @@
  * site/dashboard.html and site/dashboard.js are the dashboard page. They are written
  * against a small host API: a `dash` object (calc, data, draw, onData, and two hooks
  * this host leaves empty), the d3 library and the data. This file provides them on
- * GitHub Pages.
+ * the public site.
  *
  * Data: the hourly build commits dash/manifest.json and the files it lists. A file is
  * used only when its size, sha256 and row count match the manifest, so every figure on
@@ -23,10 +23,10 @@
  * redrawn table row, or in the detail row under it, goes back to the same control of the
  * row with the same key; keyboard focus on a chart goes back to the mark in its place.
  *
- * Browsers may keep this file for up to 10 minutes after a deploy, while the page and its
- * script are always fresh (this file fetches them). So a change here must keep working
- * with the previous page, and a page change that needs a newer runtime must go out at
- * least 10 minutes after that runtime.
+ * Browsers check every file with the host on each load, so this file, the page and its
+ * script normally come from the same deploy; a load that straddles a deploy can mix them.
+ * So a change here must keep working with the previous page, and a page change that needs
+ * a newer runtime must go out after that runtime.
  */
 (() => {
   'use strict';
@@ -43,9 +43,9 @@
   const IDS = ['grants', 'milestones', 'payments', 'weekly', 'proposals', 'approval_speed',
     'rfps', 'teams_over_time', 'votes', 'build'];
   // Seconds between tries while some file does not match the manifest. Together they
-  // outlast GitHub Pages' 10-minute cache. Once the first try and SHOW_FAILED_AFTER more
-  // have failed, parts still missing say they didn't load; the tries go on, and a later
-  // match draws them.
+  // span more than 10 minutes, enough to outlast a deploy or a cache on the way. Once the
+  // first try and SHOW_FAILED_AFTER more have failed, parts still missing say they didn't
+  // load; the tries go on, and a later match draws them.
   const RETRY = [3, 10, 30, 60, 120, 240, 300];
   const SHOW_FAILED_AFTER = 2;
   // Seconds before each further try at the page, its script or d3: five tries in all.
