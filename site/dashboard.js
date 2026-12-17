@@ -533,6 +533,32 @@
   const hoverDot = (svg, color) => svg.append('circle').attr('r', 4).style('fill', color)
     .style('stroke', 'var(--panel)').attr('stroke-width', 2).style('display', 'none');
 
+  // Labels each line at its end: texts[i] beside series[i]'s value in `last`, the latest row. When two labels would
+  // sit closer than 14px they are pushed apart around their middle, the first one above (its line is never below
+  // the second's).
+  function endLabels(svg, series, texts, last, x, y) {
+    const ys = series.map((s) => y(last[s.key]));
+    if (ys.length === 2 && Math.abs(ys[0] - ys[1]) < 14) { const mid = (ys[0] + ys[1]) / 2; ys[0] = mid - 7; ys[1] = mid + 7; }
+    series.forEach((s, i) => {
+      svg.append('text').attr('class', 'cdf-vl').attr('x', x(last.date) + 6).attr('y', ys[i]).attr('dy', '0.32em').text(texts[i]);
+    });
+  }
+
+  // The markers of a chart with several lines: a crosshair from `top` to `base` and a dot on each line, hidden until
+  // a row is picked. Returns lineFocus's mark and unmark for them.
+  function lineMarkers(svg, series, x, y, top, base) {
+    const cross = svg.append('line').attr('class', 'cdf-cross').attr('y1', top).attr('y2', base).style('display', 'none');
+    const dots = series.map((s) => hoverDot(svg, s.color));
+    return {
+      mark: (r) => {
+        cross.attr('x1', x(r.date)).attr('x2', x(r.date)).style('display', null);
+        dots.forEach((c, i) => c.attr('cx', x(r.date)).attr('cy', y(r[series[i].key])).style('display', null));
+        return dots[0].node();
+      },
+      unmark: () => { cross.style('display', 'none'); dots.forEach((c) => c.style('display', 'none')); },
+    };
+  }
+
   // Makes `rect`, a transparent layer over a line chart's plot, the way to read its points: the pointer, a tap or the
   // arrow keys (Home and End too) pick the row nearest in time, and `tip` shows it. To assistive tech the layer is a
   // slider whose value names the point it is on. The rows are {date, ...}, oldest first, and `x` is the time scale.
@@ -584,9 +610,9 @@
       { key: 'paid', label: 'Paid', color: 'var(--c-paid)' },
     ];
     const last = rows[rows.length - 1];
-    const endLabels = series.map((s) => s.label + ' ' + FMT.cc(last[s.key]));
+    const labels = series.map((s) => s.label + ' ' + FMT.cc(last[s.key]));
     // The margins fit the widest end label on the right and the widest value tick on the left.
-    const rightM = Math.max(...endLabels.map((t) => textWidth(svg, t, 'cdf-vl'))) + 10;
+    const rightM = Math.max(...labels.map((t) => textWidth(svg, t, 'cdf-vl'))) + 10;
     const yMax = d3.max(rows, (r) => Math.max(r.committed, r.paid)) || 1;
     const y = d3.scaleLinear([0, yMax], [base, 10]).nice(5);
     const leftM = Math.max(...y.ticks(5).map((t) => textWidth(svg, fmtTick(t), 'cdf-tk'))) + 10;
@@ -595,62 +621,55 @@
     // A label every month, or every second or third where they would crowd.
     lineAxes(svg, x, y, { leftM, innerW, base, ticks: 5, format: fmtTick, months: innerW < 260 ? 3 : innerW < 420 ? 2 : 1 });
     series.forEach((s) => drawLine(svg, rows, x, y, s.key, s.color));
-    // End labels closer than 14px are pushed apart around their middle (committed is never below paid).
-    const ys = series.map((s) => y(last[s.key]));
-    if (Math.abs(ys[0] - ys[1]) < 14) { const mid = (ys[0] + ys[1]) / 2; ys[0] = mid - 7; ys[1] = mid + 7; }
-    series.forEach((s, i) => {
-      svg.append('text').attr('class', 'cdf-vl').attr('x', x(last.date) + 6).attr('y', ys[i]).attr('dy', '0.32em').text(endLabels[i]);
-    });
+    endLabels(svg, series, labels, last, x, y); // committed is never below paid
     const tip = makeTip(box);
-    const cross = svg.append('line').attr('class', 'cdf-cross').attr('y1', 10).attr('y2', base).style('display', 'none');
-    const dots = series.map((s) => hoverDot(svg, s.color));
+    const markers = lineMarkers(svg, series, x, y, 10, base);
     const rect = svg.append('rect').attr('x', leftM).attr('y', 0).attr('width', innerW).attr('height', base).attr('fill', 'transparent')
       .attr('aria-label', 'Committed and paid CC, week by week');
     lineFocus(rect, rows, x, tip, {
-      mark: (r) => {
-        cross.attr('x1', x(r.date)).attr('x2', x(r.date)).style('display', null);
-        dots.forEach((c, i) => c.attr('cx', x(r.date)).attr('cy', y(r[series[i].key])).style('display', null));
-        return dots[0].node();
-      },
-      unmark: () => { cross.style('display', 'none'); dots.forEach((c) => c.style('display', 'none')); },
+      ...markers,
       title: (r) => 'As of ' + dayFmt(r.date),
       lines: (r) => ['Committed ' + FMT.full(r.committed) + ' CC', 'Paid ' + FMT.full(r.paid) + ' CC'],
       say: (r) => 'As of ' + dayFmt(r.date) + ': committed ' + FMT.full(r.committed) + ' CC, paid ' + FMT.full(r.paid) + ' CC',
     });
   });
 
-  // How many teams had an approved grant at each month end, and on the latest day of data.
+  // How many teams had an approved grant at each month end, and on the latest day of data: all of them, and those with
+  // two or more grants. Data from before the second count existed draws the first line only.
   dash.draw('teams-growth', (box) => {
     const d = dash.data('teams_over_time');
     if (!ready(box, d)) return;
     box.replaceChildren();
-    const rows = d.data.map((r) => ({ date: parseDay(r.month_end), teams: Number(r.teams) || 0 }));
+    const rows = d.data.map((r) => ({ date: parseDay(r.month_end), teams: Number(r.teams) || 0, repeat: Number(r.teams_2plus) || 0 }));
+    const series = [
+      { key: 'teams', color: 'var(--c-committed)', end: (n) => n + ' teams', tip: (n) => n + ' teams funded' },
+      { key: 'repeat', color: 'var(--c-repeat)', end: (n) => n + ' with 2+ grants', tip: (n) => n + ' with 2+ grants' },
+    ].filter((s) => s.key !== 'repeat' || d.data.every((r) => r.teams_2plus != null));
     const W = Math.max(240, box.clientWidth);
     const H = 240;
     const base = H - 26; // the plot's bottom; the month labels go under it
-    const svg = svgIn(box, H, 'Number of teams with an approved grant at each month end');
+    const svg = svgIn(box, H, 'Number of teams with an approved grant, and with two or more, at each month end');
     const y = d3.scaleLinear([0, d3.max(rows, (r) => r.teams) || 1], [base, 12]).nice(4);
     const leftM = Math.max(...y.ticks(4).map((t) => textWidth(svg, String(t), 'cdf-tk'))) + 10;
     const last = rows[rows.length - 1];
-    const lastLabel = last.teams + ' teams';
-    const rightM = textWidth(svg, lastLabel, 'cdf-vl') + 10;
+    const labels = series.map((s) => s.end(last[s.key]));
+    const rightM = Math.max(...labels.map((t) => textWidth(svg, t, 'cdf-vl'))) + 10;
     const x = d3.scaleUtc(d3.extent(rows, (r) => r.date), [leftM, W - rightM]);
     const innerW = W - leftM - rightM;
     lineAxes(svg, x, y, { leftM, innerW, base, ticks: 4, months: innerW < 300 ? 3 : 2 });
-    drawLine(svg, rows, x, y, 'teams', 'var(--c-committed)');
-    svg.append('text').attr('class', 'cdf-vl').attr('x', x(last.date) + 6).attr('y', y(last.teams)).attr('dy', '0.32em').text(lastLabel);
+    series.forEach((s) => drawLine(svg, rows, x, y, s.key, s.color));
+    endLabels(svg, series, labels, last, x, y); // all teams are never fewer than those with 2+ grants
     const tip = makeTip(box);
-    const dot = hoverDot(svg, 'var(--c-committed)');
+    const markers = lineMarkers(svg, series, x, y, 12, base);
     const rect = svg.append('rect').attr('x', leftM).attr('width', innerW).attr('height', base).attr('fill', 'transparent')
       .attr('aria-label', 'Teams funded, month by month');
     // Month ends are named by month; the last point is the latest day of data.
     const title = (r) => (isMonthEnd(r.date) ? monthYearFmt(r.date) : 'As of ' + dayFmt(r.date));
     lineFocus(rect, rows, x, tip, {
-      mark: (r) => dot.attr('cx', x(r.date)).attr('cy', y(r.teams)).style('display', null).node(),
-      unmark: () => { dot.style('display', 'none'); },
+      ...markers,
       title,
-      lines: (r) => [r.teams + ' teams funded'],
-      say: (r) => title(r) + ': ' + r.teams + ' teams funded',
+      lines: (r) => series.map((s) => s.tip(r[s.key])),
+      say: (r) => title(r) + ': ' + series.map((s) => s.tip(r[s.key])).join(', '),
     });
   });
 

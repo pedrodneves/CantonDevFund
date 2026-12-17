@@ -1554,18 +1554,22 @@ def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
 
 def team_figures(glist, today):
     """Teams are lead organizations -> ({team: date of its first approved
-    grant}, [[month end, teams with a grant by then]] for every month from
-    TEAMS_SINCE through today, the current month ending today)."""
-    first_grant = {}
+    grant}, [[month end, teams with a grant by then]], [[month end, teams with
+    two or more grants by then]]), both series with every month from
+    TEAMS_SINCE through today, the current month ending today."""
+    approved = defaultdict(list)  # team -> the approval dates of its grants, earliest first
     for g in sorted(glist, key=lambda g: g["approved"] or "9999"):  # undated grants last
-        first_grant.setdefault(g["lead_org"], g["approved"])
-    over_time, d = [], TEAMS_SINCE
+        approved[g["lead_org"]].append(g["approved"])
+    first_grant = {team: dates[0] for team, dates in approved.items()}
+    over_time, repeat_over_time, d = [], [], TEAMS_SINCE
     while d <= today:
         nxt = (d.replace(day=28) + timedelta(days=4)).replace(day=1)  # the 1st of the next month
-        end = min(nxt - timedelta(days=1), today)
-        over_time.append([end.isoformat(), sum(1 for v in first_grant.values() if v and v <= end.isoformat())])
+        end = min(nxt - timedelta(days=1), today).isoformat()
+        grants_by_then = [sum(1 for a in dates if a and a <= end) for dates in approved.values()]
+        over_time.append([end, sum(1 for n in grants_by_then if n >= 1)])
+        repeat_over_time.append([end, sum(1 for n in grants_by_then if n >= 2)])
         d = nxt
-    return first_grant, over_time
+    return first_grant, over_time, repeat_over_time
 
 
 def org_totals(glist):
@@ -1708,7 +1712,7 @@ def build(payments_cache=None):
 
     proposals, open_prs = proposal_funnel(prs, pr_by_num, grants, folded, drafts, glist, today)
     rfps = rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants)
-    first_grant, teams_over_time = team_figures(glist, today)
+    first_grant, teams_over_time, teams_repeat_over_time = team_figures(glist, today)
     org_rows = org_totals(glist)
 
     return {
@@ -1745,7 +1749,8 @@ def build(payments_cache=None):
                              "duplicates_ignored": len(dupes)},
         "proposals": proposals,
         "rfps": rfps,
-        "teams": {"over_time": teams_over_time, "first_grant": first_grant},
+        "teams": {"over_time": teams_over_time, "repeat_over_time": teams_repeat_over_time,
+                  "first_grant": first_grant},
         "timeline": cumulative_timeline(glist, payments, today),
         "drafts": drafts,
         "payments": [coupon_out(p, PAYMENT_KEYS) for p in payments],
