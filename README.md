@@ -1,8 +1,7 @@
 # CantonDevFund
 
-The public dashboard of the Canton Development Fund, served by GitHub Pages at
-<https://pedrodneves.github.io/CantonDevFund/>. It shows what the fund has committed and paid,
-and how its proposals, milestones and votes stand. The figures are rebuilt every hour from public
+The public dashboard of the Canton Development Fund, at <https://devfund.canton.foundation/>.
+It shows what the fund has committed and paid, and how its proposals, milestones and votes stand. The figures are rebuilt every hour from public
 GitHub data, GitVote's vote comments and the Lighthouse payment feed.
 
 ## What the page shows
@@ -31,7 +30,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
         scripts/make_dash_data.py --> dash/<id>.json + dash/manifest.json
                          |
                          v
-        GitHub Pages: index.html --> site/runtime.js --> site/dashboard.html + site/dashboard.js
+        Vercel: index.html --> site/runtime.js --> site/dashboard.html + site/dashboard.js
 ```
 
 1. **Hourly build.** `.github/workflows/update-data.yml` runs every hour. Each run queues the
@@ -46,7 +45,8 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 4. **dash/.** `make_dash_data.py` turns the two files into one row file per dataset and a
    manifest with each file's size, sha256 and row count. It refuses to write files that disagree
    with the pipeline's own totals; the last files then stay.
-5. **Commit.** The run commits whatever changed and pushes it to `main`, which GitHub Pages serves.
+5. **Commit.** The run commits whatever changed and pushes it to `main`. Vercel deploys every push
+   to `main`, so the new files are live a minute or so later (see Hosting).
 6. **The page.** `index.html` loads `site/theme.js`, d3 and `site/runtime.js`. The runtime fetches the dashboard
    (`site/dashboard.html` and `site/dashboard.js`) and the data in `dash/`. It uses a data file
    only if its size, sha256 and row count match the manifest, so the figures on screen always come
@@ -56,7 +56,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 
 | Path | What it is |
 | --- | --- |
-| `index.html` | The page GitHub Pages serves: security policy, loading note, skip links, status line. |
+| `index.html` | The page the site opens with: security policy, loading note, skip links, status line. |
 | `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the bar at the top. |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
 | `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
@@ -74,7 +74,24 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | `scripts/make_dash_data.py` | Builds `dash/` from `data.json` and `votes.json`. |
 | `scripts/dash_sync.py` | Used by a separate scheduled job to copy each build into a second hosted copy of the dashboard. |
 | `.github/workflows/update-data.yml` | The hourly build described above. |
+| `vercel.json` | Vercel's settings for the site: two security headers on every response. |
+| `.vercelignore` | What Vercel leaves out of every deployment: local secrets, the build scripts, the workflow. |
 | `workbook.json` | An early snapshot of the figures (August 2026). Nothing reads or updates it. |
+
+## Hosting
+
+- **Vercel serves the site:** the `canton-dev-fund` project on the Canton Foundation's Vercel team,
+  connected to this repository. Every push to `main`, the hourly build's included, goes live at
+  <https://devfund.canton.foundation/>. Other branches and pull requests get preview deployments.
+  There is no build step: Vercel serves the repository's files as they are.
+- **The domain:** in the Cloudflare zone of `canton.foundation`, `devfund` is a CNAME record to the
+  target Vercel gives for it, `ef3c827997106688.vercel-dns-016.com`, set to DNS only so that Vercel
+  serves it and issues its certificate. A TXT record on `_vercel.canton.foundation` proves to Vercel
+  that the Foundation controls the name; the zone's other Vercel sites have their own TXT records there.
+- **Caching:** Vercel has browsers check every file with it on each load, and clears its own cache on
+  each deploy, so new data shows as soon as a deploy is live.
+- **The old address,** <https://pedrodneves.github.io/CantonDevFund/>, is GitHub Pages serving the
+  `pages-redirect` branch: one page that forwards every visitor to the new address.
 
 ## Running the scripts locally
 
@@ -111,10 +128,10 @@ python3 -m http.server 8000
 - **`data.json`, `votes.json` and `dash/` are written by the hourly job, not by hand.** Change the
   scripts instead; the next run overwrites any hand edit, and a `dash/` file that no longer
   matches its manifest is not shown.
-- **The runtime and the page must work with each other's previous version.** Browsers may keep
-  `site/runtime.js` for up to 10 minutes after a deploy, while the page and its script are always
-  fetched fresh. So a runtime change must keep working with the previous page, and a page change
-  that needs a newer runtime must go out at least 10 minutes after that runtime.
+- **The runtime and the page must work with each other's previous version.** A load normally gets
+  `site/runtime.js`, the page and its script from the same deploy, but one that straddles a deploy
+  can mix them. So a runtime change must keep working with the previous page, and a page change
+  that needs a newer runtime must go out after that runtime.
 - **`site/dashboard.html` and `site/dashboard.js` are also used by a second hosted copy of the
   dashboard, so keep them self-contained.** They reach their host only through the `dash` object
   (`calc`, `data`, `draw`, `onData`) and d3, and must not depend on anything that exists only in
