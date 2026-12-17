@@ -166,9 +166,11 @@
   //   allPay       the payments table lists every payment, not only the latest.
   //   open         keys of the ledger rows that are expanded.
   //   refocus      key of the ledger row to give keyboard focus to when the ledger is next drawn.
+  //   rfpOpen, rfpRefocus   the same two for the RFP table's rows.
   //   vq, vstatus, vkind   the votes table's search and filters.
   const state = {
-    sort: 'committed', q: '', team: null, allPay: false, open: new Set(), refocus: null, vq: '', vstatus: 'all', vkind: 'all',
+    sort: 'committed', q: '', team: null, allPay: false, open: new Set(), refocus: null, rfpOpen: new Set(), rfpRefocus: null,
+    vq: '', vstatus: 'all', vkind: 'all',
   };
 
   // ---------- Formatting ----------
@@ -963,15 +965,103 @@
     });
   });
 
-  // Every RFP in number order, with the proposals open against it and the grants it has produced.
+  // A proposal's title without the "Proposal:" its author put in front ("Proposal: X", "docs: Proposal - X", ...).
+  const bareTitle = (t) => String(t || '').replace(/^\s*(docs:\s*)?(add\s+)?prop[a-z]*sal\s*[:\-–—]\s*/i, '') || String(t || '');
+
+  // The row under an expanded RFP: its open proposals, each with its author, when it was opened, any other RFPs it
+  // is labelled with and whether it is being voted on; then its grants, each with its team and what it committed.
+  // `others` maps a PR number to the RFPs that list it; `grantBy` and `voteBy` map a PR number to its grant row and
+  // to its proposal vote in progress.
+  function rfpDetailRow(r, others, grantBy, voteBy) {
+    const tr = el('tr', 'cdf-detailrow');
+    const td = el('td');
+    td.colSpan = 6;
+    const wrap = el('div', 'cdf-detailwrap cdf-rpwrap');
+    const props = r.proposals || [];
+    const gprs = r.grant_prs || [];
+    // One line: the PR link, a title over a smaller line, and what sits at the right.
+    const line = (pr, url, title, sub, end) => {
+      const row = el('div', 'cdf-rprow');
+      const t = el('div');
+      t.append(el('div', 'cdf-org', title), el('div', 'cdf-nm', sub));
+      row.append(link('#' + pr + ' ↗', url, 'cdf-pr'), t, end);
+      return row;
+    };
+    if (props.length) {
+      wrap.append(el('div', 'cdf-dtitle', 'Open proposals · ' + props.length));
+      props.forEach((p) => {
+        const also = (others.get(String(p.pr)) || []).filter((n) => n !== Number(r.n));
+        const sub = [p.author, 'opened ' + isoDay(p.opened), also.length ? 'also RFP ' + also.join(', ') : ''].filter(Boolean).join(' · ');
+        const end = el('div', 'cdf-rpend');
+        const v = voteBy.get(String(p.pr));
+        if (v) {
+          end.append(pill({ cls: 'vote', icon: '⚖' }, 'In vote')); // as the votes table marks a vote in progress
+          if (v.closes_by) end.append(el('div', 'cdf-nm', 'closes by ' + isoDay(v.closes_by)));
+        } else {
+          end.append(pill({ cls: 'approved', icon: '◷' }, 'In review'));
+        }
+        wrap.append(line(p.pr, p.url, bareTitle(p.title), sub, end));
+      });
+    }
+    if (gprs.length) {
+      wrap.append(el('div', 'cdf-dtitle', 'Grants · ' + gprs.length));
+      gprs.forEach((n) => {
+        const g = grantBy.get(String(n));
+        const end = el('div', 'cdf-rpend');
+        if (g) {
+          end.append(el('div', 'cdf-num', FMT.full(Number(g.committed)) + ' CC'),
+            el('div', 'cdf-nm', FMT.pct(Number(g.paid_share) || 0) + ' paid'));
+        }
+        wrap.append(line(n, g ? g.url : 'https://github.com/canton-foundation/canton-dev-fund/pull/' + n,
+          g ? String(g.name || '') : 'Grant #' + n, g ? String(g.team || '') + ' · approved ' + isoDay(g.approved) : '', end));
+      });
+    }
+    td.append(wrap);
+    tr.append(td);
+    return tr;
+  }
+
+  // Every RFP in number order, with the proposals open against it and the grants it has produced. A row with any
+  // opens onto its detail row by click, Enter or Space; data from before the lists were added draws plain rows.
   dash.draw('rfp-table', (tbody) => {
     const d = dash.data('rfps');
     if (!tableReady(tbody, d, 6)) return;
+    const gd = dash.data('grants');
+    const vd = dash.data('votes');
+    const grantBy = new Map((gd.status === 'ok' ? gd.data : []).map((g) => [String(g.pr), g]));
+    const voteBy = new Map((vd.status === 'ok' ? vd.data : [])
+      .filter((v) => v.kind === 'proposal' && v.status === 'in_progress').map((v) => [String(v.pr), v]));
     const rows = d.data.slice().sort((a, b) => Number(a.n) - Number(b.n));
-    tbody.replaceChildren(...rows.map((r) => {
-      const tr = tableRow(r.n);
+    // The RFPs each open proposal is listed under.
+    const others = new Map();
+    rows.forEach((r) => (r.proposals || []).forEach((p) => {
+      const k = String(p.pr);
+      others.set(k, (others.get(k) || []).concat(Number(r.n)));
+    }));
+    const out = [];
+    rows.forEach((r) => {
+      const key = String(r.n);
       const open = Number(r.open_proposals) || 0;
       const got = Number(r.approved_grants) || 0;
+      const lists = Array.isArray(r.proposals) && Array.isArray(r.grant_prs) && (r.proposals.length + r.grant_prs.length) > 0;
+      const isOpen = lists && state.rfpOpen.has(key);
+      const tr = tableRow(key, lists ? 'cdf-grow' : null);
+      if (lists) {
+        tr.tabIndex = 0;
+        tr.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        // Opens or closes this row's detail row, keeping keyboard focus on the row.
+        const toggle = () => {
+          if (state.rfpOpen.has(key)) state.rfpOpen.delete(key); else state.rfpOpen.add(key);
+          state.rfpRefocus = key;
+          dash.draw('rfp-table');
+        };
+        tr.addEventListener('click', toggle);
+        // Only keys pressed on the row itself: Enter on the RFP's link opens the board.
+        tr.addEventListener('keydown', (ev) => {
+          if (ev.target !== tr) return;
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (!ev.repeat) toggle(); }
+        });
+      }
       const st = el('td');
       if (got > 0) st.append(pill({ cls: 'paid', icon: '✓' }, 'Funded'));
       else if (open > 0) st.append(pill({ cls: 'approved', icon: '◷' }, 'In review'));
@@ -980,12 +1070,23 @@
       const nm = el('td', 'cdf-org');
       const go = link(String(r.name || '') + (safeUrl(r.board_url) ? ' ↗' : ''), r.board_url);
       if (r.label && safeUrl(r.board_url)) go.title = 'Proposals labelled ' + r.label + ' on the Foundation’s Proposal Lifecycle Board';
+      go.addEventListener('click', (ev) => ev.stopPropagation()); // the link opens the board without expanding the row
+      if (lists) nm.append(el('span', 'cdf-caret', isOpen ? '▾' : '▸'));
       nm.append(go);
       tr.append(el('td', 'cdf-num z', String(r.n)), nm, el('td', 'cdf-nm', String(r.area || '')),
         el('td', 'cdf-num', FMT.num(open)), el('td', 'cdf-num', FMT.num(got)), st);
-      return tr;
-    }));
+      out.push(tr);
+      if (isOpen) out.push(rfpDetailRow(r, others, grantBy, voteBy));
+    });
+    tbody.replaceChildren(...out);
     if (!rows.length) emptyRow(tbody, 6, 'No RFPs yet.');
+    // A row that was just opened or closed keeps keyboard focus through the redraw.
+    if (state.rfpRefocus != null) {
+      const k = encodeURIComponent(state.rfpRefocus);
+      state.rfpRefocus = null;
+      const back = [...tbody.querySelectorAll('tr.cdf-grow')].find((x) => x.dataset.key === k);
+      if (back) back.focus({ preventScroll: true });
+    }
   });
 
   // ---------- Per-grant ledger (rows expand) ----------

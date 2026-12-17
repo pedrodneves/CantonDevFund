@@ -1526,15 +1526,18 @@ def proposal_funnel(prs, pr_by_num, grants, folded, drafts, glist, today):
 
 def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
     """data.json "rfps": each roadmap RFP with the proposals in review that
-    carry its rfp-NN label, the approved grants that list it, its label and
-    a link to the project board filtered on that label. An RFP the roadmap
+    carry its rfp-NN label (their numbers in open_prs, and in open_list each
+    one's title, author, opening date and link), the approved grants that
+    list it, its label and a link to the project board filtered on that label. An RFP the roadmap
     names "Dev Fund PR n" takes that grant's name and joins its RFPs. Warns
     about an RFP with no label, or with a label that does not fit its name."""
     rfps = []
     for r in rfp_list:
         tag = f"rfp-{r['n']:02d}"
-        o = sorted(p["number"] for p in open_prs
-                   if any(l.lower().startswith(tag + ":") or l.lower() == tag for l in p["labels"]))
+        mine = sorted((p for p in open_prs
+                       if any(l.lower().startswith(tag + ":") or l.lower() == tag for l in p["labels"])),
+                      key=lambda p: p["number"])
+        o = [p["number"] for p in mine]
         a = {g["pr"] for g in glist if r["n"] in g["rfps"]}
         named = re.fullmatch(r"Dev Fund PR (\d+)", r["name"])  # an RFP the roadmap names by a grant's PR
         if named and int(named.group(1)) in grants:
@@ -1550,6 +1553,9 @@ def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
         elif not label_fits(label, r["name"]):
             log(f"  ! RFP {r['n']} label {label!r} does not look like its name {r['name']!r}")
         rfps.append({**r, "open": len(o), "approved": len(a), "open_prs": o, "grants": a,
+                     "open_list": [{"pr": p["number"], "title": p["title"], "author": p["author"],
+                                    "opened": p["created"], "url": f"https://github.com/{REPO}/pull/{p['number']}"}
+                                   for p in mine],
                      "label": label, "board_url": board_url(label) if label else None})
     return rfps
 

@@ -159,9 +159,13 @@ def build(d, v):
          "value": props["median_days_all"]},
     ]
     speed = [{"quarter": q, "median_days": md, "approved": n} for q, md, n in props["median_days_to_approval"]]
+    # Each RFP with its counts, and the lists behind them: its open proposals and its grants' PR numbers.
     rfps = [{"n": r["n"], "name": r["name"], "area": r["area"], "open_proposals": r["open"],
              "approved_grants": r["approved"], "label": r.get("label") or "",
-             "board_url": r.get("board_url") or ""} for r in d["rfps"]]
+             "board_url": r.get("board_url") or "",
+             "proposals": [{"pr": p["pr"], "title": p["title"], "author": p["author"], "opened": p["opened"],
+                            "url": p["url"]} for p in r["open_list"]],
+             "grant_prs": list(r["grants"])} for r in d["rfps"]]
     # Teams with an approved grant, and with two or more, at each month end (two series over the same months).
     repeat = dict(d["teams"]["repeat_over_time"])
     if list(repeat) != [m for m, _ in d["teams"]["over_time"]]:
@@ -216,7 +220,8 @@ def check(d, v, out):
 
     `out` is build()'s rows. Checks grant, payment and vote counts, committed
     and paid totals (within differs()'s rounding allowance), unique row ids,
-    votes by status, voter names against vote counts, and rounds. On any
+    votes by status, voter names against vote counts, rounds, and each RFP's
+    lists against its counts and the grant rows. On any
     problem it exits with status 1 and lists them all, so the hourly build
     keeps the last good files.
     """
@@ -257,6 +262,13 @@ def check(d, v, out):
             who = r[f"voters_{name}"]
             if who is not None and len(who.split(", ") if who else []) != r[field]:
                 problems.append(f"{r['id']} names {who!r} for {r[field]} votes {name}")
+    for r in out["rfps"]:
+        if len(r["proposals"]) != r["open_proposals"] or len(r["grant_prs"]) != r["approved_grants"]:
+            problems.append(f"RFP {r['n']} lists {len(r['proposals'])} open proposals and {len(r['grant_prs'])} "
+                            f"grants for counts of {r['open_proposals']} and {r['approved_grants']}")
+        missing = [n for n in r["grant_prs"] if n not in {x["pr"] for x in g}]
+        if missing:
+            problems.append(f"RFP {r['n']} lists grants that are not in the grant rows: {missing}")
     if sum(r["round"] for r in votes) != v["n_rounds"]:
         problems.append(f"vote rounds add up to {sum(r['round'] for r in votes)}, votes.json counts {v['n_rounds']}")
     if problems:

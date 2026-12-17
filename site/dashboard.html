@@ -257,6 +257,23 @@
 .cdf a.cdf-txsrc { color: var(--accent); }
 .cdf-lh { color: var(--green); font-weight: 700; text-transform: none; letter-spacing: 0; }
 .cdf-notx { color: var(--slate); font-size: 12.5px; }
+/* An expanded RFP's lines: the PR link, a title over its details, and a status or amount at the right. */
+.cdf-rprow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
+.cdf-rprow:last-child, .cdf-rprow:has(+ .cdf-dtitle) { border-bottom: none; }
+.cdf-rprow + .cdf-dtitle { margin-top: 18px; }
+.cdf-rpend { text-align: right; }
+.cdf-rpend .cdf-nm { margin-top: 3px; }
+/* Where the RFP table is wider than its card (860px) and scrolls sideways, an opened RFP's list stays in view, 12px
+   in from each side as in its cell: the page's width less the card's padding and border (24px + 1px a side; 18px +
+   1px on a phone) and the cell's padding (12px a side). */
+@media screen {
+  @container (max-width: 910px) {
+    .cdf-rpwrap { position: sticky; left: 12px; width: calc(100cqw - 74px); }
+  }
+  @container (max-width: 640px) {
+    .cdf-rpwrap { width: calc(100cqw - 62px); }
+  }
+}
 
 /* Controls */
 .cdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
@@ -340,6 +357,8 @@
   .cdf-panel { padding: 18px; }
   .cdf-txrow { grid-template-columns: 1fr auto; }
   .cdf-txrow .cdf-txlabel { grid-column: 1 / -1; }
+  .cdf-rprow { grid-template-columns: 1fr auto; }
+  .cdf-rprow > div:first-of-type { grid-column: 1 / -1; grid-row: 2; }
   /* On a phone a vote card puts its four counts on a row of their own, and its list leaves part of the page in view. */
   .cdf-vtable tbody tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cdf-vtable td.cdf-vres, .cdf-vtable td.cdf-tallycell { grid-column: span 2; }
@@ -605,7 +624,7 @@
 
   <section class="cdf-panel" id="rfps">
     <h2>RFP coverage</h2>
-    <p class="cdf-note">Each request for proposals, with the proposals open against it and the grants it has produced. Each name opens the Foundation’s Proposal Lifecycle Board, filtered to that RFP’s label.</p>
+    <p class="cdf-note">Each request for proposals, with the proposals open against it and the grants it has produced. Click a row to list them; each name opens the Foundation’s Proposal Lifecycle Board, filtered to that RFP’s label.</p>
     <div class="cdf-table-wrap">
       <table class="cdf-ltable cdf-wide">
         <thead><tr><th class="r">#</th><th>RFP</th><th>Area</th><th class="r">Open proposals</th><th class="r">Grants</th><th>Status</th></tr></thead>
