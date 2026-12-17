@@ -31,6 +31,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
                          |
                          v
         Vercel: index.html --> site/runtime.js --> site/dashboard.html + site/dashboard.js
+                (+ site/index.css, site/dashboard.css)
 ```
 
 1. **Hourly build.** `.github/workflows/update-data.yml` runs every hour. Each run queues the
@@ -48,7 +49,7 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
    with the pipeline's own totals; the last files then stay.
 5. **Commit.** The run commits whatever changed and pushes it to `main`. Vercel deploys every push
    to `main`, so the new files are live a minute or so later (see Hosting).
-6. **The page.** `index.html` loads `site/theme.js`, d3 and `site/runtime.js`. The runtime fetches the dashboard
+6. **The page.** `index.html` loads the styles (`site/index.css`, `site/dashboard.css`), `site/theme.js`, d3 and `site/runtime.js`. The runtime fetches the dashboard
    (`site/dashboard.html` and `site/dashboard.js`) and the data in `dash/`. It uses a data file
    only if its size, sha256 and row count match the manifest, so the figures on screen always come
    from one build. It looks for a newer build every 10 minutes and redraws only what changed.
@@ -58,9 +59,10 @@ canton-foundation/canton-dev-fund on GitHub          Lighthouse (on-chain paymen
 | Path | What it is |
 | --- | --- |
 | `index.html` | The page the site opens with: security policy, loading note, skip links, status line. |
+| `site/index.css`, `site/dashboard.css` | The styles: `index.css` for `index.html` (fonts, background, loading note), `dashboard.css` for the dashboard (theme tokens, layout, light theme, print). |
 | `site/theme.js` | Applies the colour theme before the page first paints: the device's light or dark setting, unless the reader picked the other with the switch in the bar at the top. It also gives that switch, in `site/dashboard.js`, the functions to change the theme and keep the choice (`window.cdfTheme`). |
 | `site/runtime.js` | Loads the dashboard and its data, checks every file against the manifest, retries failed loads, redraws on new data. |
-| `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup and styles; calculations, charts, tables and controls. |
+| `site/dashboard.html`, `site/dashboard.js` | The dashboard itself: markup; calculations, charts, tables and controls. |
 | `site/fonts/` | IBM Plex Sans and Plex Mono, the Canton Foundation typefaces, from the Fontsource package, with their licence (`OFL.txt`). |
 | `site/d3.v7.9.2.min.js` | The d3 charting library, with its licences (`d3.LICENSE.txt`, `d3.THIRD-PARTY.txt`). |
 | `Canton-Foundation-Logo-Yellow.png` | The logo on the dark theme: yellow C and white wordmark, the same file as on wallets.canton.foundation. |
@@ -130,20 +132,24 @@ python3 -m http.server 8000
   scripts instead; the next run overwrites any hand edit, and a `dash/` file that no longer
   matches its manifest is not shown.
 - **The runtime and the page must work with each other's previous version.** A load normally gets
-  `site/runtime.js`, the page and its script from the same deploy, but one that straddles a deploy
+  `site/runtime.js`, the page, its script and its styles from the same deploy, but one that straddles a deploy
   can mix them. So a runtime change must keep working with the previous page, and a page change
   that needs a newer runtime must go out after that runtime.
+- **Styles go in the CSS files, never in the HTML.** `site/index.css` and `site/dashboard.css`
+  hold every style; no `<style>` block or `style=""` attribute in `index.html` or
+  `site/dashboard.html`. The security policy in `index.html` refuses inline styles, so they would
+  not apply anyway. Scripts may set an element's style properties (the charts' positions and colours).
 - **`site/dashboard.js` reaches the runtime only through the `dash` object** (`calc`, `data`,
   `draw`) and d3, and `site/theme.js` only through `window.cdfTheme`; the opening comments of
-  those files describe them. The page names its logos and the fonts' files by their paths next to
-  `index.html`.
+  those files describe them. The page names its logos by their paths next to `index.html`; `site/index.css` names the fonts'
+  files relative to itself (`fonts/`).
 - **A drawing that measures its element's width needs `data-resize` on that element** in
   `site/dashboard.html`; the runtime redraws only those when a width changes.
 - **The look follows the Canton Foundation theme of wallets.canton.foundation:** its brand colours
   (Canton Black `#030206`, Canton White, Canton Yellow, lilac, purple), the light palette on `#F5F4EF`,
-  and IBM Plex. Colours are set as tokens at the top of `site/dashboard.html`'s styles and in its
+  and IBM Plex. Colours are set as tokens at the top of `site/dashboard.css` and in its
   light-theme block; change them there, not in the rules below them. The print block repeats most
-  of the light values, and the page's background is also in `index.html` and `site/theme.js` (the
+  of the light values, and the page's background is also in `site/index.css` and `site/theme.js` (the
   browser's bar colour); change those with them.
 - **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
   `site/runtime.js`. A new dataset needs both.

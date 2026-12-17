@@ -1,5 +1,5 @@
 // The dashboard's colour theme. Light shows as data-cdf-theme="light" on the root element, which the styles in
-// index.html and site/dashboard.html read; dark is the default. The theme follows the device's light or dark setting,
+// site/index.css and site/dashboard.css read; dark is the default. The theme follows the device's light or dark setting,
 // unless the reader picked the other with the switch in the page's header: that choice is kept in this browser as
 // localStorage "cdf-theme". Picking the device's own theme drops a kept choice, so the page follows the device again.
 //
@@ -12,8 +12,8 @@
 //   media        the query for the device's setting (a MediaQueryList, or null), to follow its changes
 (function () {
   var KEY = 'cdf-theme';
-  // The browser bar's colour in each theme: the page's background (also in index.html's styles, and --bg in
-  // site/dashboard.html).
+  // The browser bar's colour in each theme: the page's background (also in site/index.css, and --bg in
+  // site/dashboard.css).
   var BAR = { dark: '#030206', light: '#F5F4EF' };
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   // Where the browser keeps nothing for this site, a choice lasts until the page is reloaded.

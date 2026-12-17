@@ -7,13 +7,15 @@
   security policy, a loading note, the skip links and the status line. site/runtime.js then
   fetches the dashboard (site/dashboard.html and site/dashboard.js) into #dash-root, and its
   data from dash/. site/theme.js first applies the colour theme: the device's, or the one the reader picked.
-  Security policy: scripts, data, fonts and images come from this site only (images also as data:
-  URLs, which the dashboard's styles use); styles may be inline because this file and the
-  dashboard each carry a <style> block.
+  Security policy: scripts, styles, data, fonts and images come from this site only (images also as
+  data: URLs, which the dashboard's styles use). Styles live in CSS files, never in the HTML:
+  site/index.css for this page and site/dashboard.css for the dashboard, both linked below. The
+  policy refuses inline styles (<style> blocks and style="" attributes), so any that creep back
+  in do not apply. Scripts may still set an element's style properties, as the charts do.
   Look: the Canton Foundation theme, as on wallets.canton.foundation: Canton Black or Canton White
   with a soft yellow wash, and IBM Plex Sans and Plex Mono, served from site/fonts.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The browser's own bar colour: Canton Black, or #F5F4EF on the light theme (site/theme.js sets it). -->
 <meta name="theme-color" content="#030206">
@@ -21,62 +23,10 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <title>Canton Development Fund Dashboard</title>
 <meta name="description" content="Grants, milestones, payments and votes of the Canton Development Fund, rebuilt every hour from GitHub, Lighthouse and GitVote.">
-<style>
-  /* IBM Plex Sans and Plex Mono (SIL Open Font License, site/fonts/OFL.txt), from the Fontsource package. The
-     dashboard names them with system fonts after them, which show until these have loaded. */
-  @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
-  @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
-  @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
-  @font-face { font-family: "IBM Plex Sans"; font-weight: 700; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-sans-latin-700-normal.woff2) format("woff2"); }
-  @font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: swap; src: url(site/fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); }
-  /* The page's background, Canton Black, or #F5F4EF on the light theme (below): the same colours as --bg in
-     site/dashboard.html and the bar colours in site/theme.js. */
-  :root { color-scheme: dark; }
-  html, body { margin: 0; background: #030206; }
-  #dash-root { padding-bottom: 56px; }
-  .dash-note {
-    max-width: 1240px; margin: 0 auto; padding: 40px 20px; color: rgba(255, 255, 252, 0.74);
-    font: 15px/1.5 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  }
-  .dash-note h1 { margin: 0 0 8px; font-size: 24px; color: #FFFFFC; }
-  .dash-note a { color: #D5A5E3; }
-  /* Shown only if the page has not appeared after 30 seconds; the note goes once it does. */
-  .dash-slow { visibility: hidden; animation: dash-late 0s 30s forwards; }
-  @keyframes dash-late { to { visibility: visible; } }
-  /* Skip links: off screen until focused. The runtime shows them only while the page is there. */
-  .dash-skip a {
-    position: absolute; left: -10000px; top: 12px; z-index: 10; padding: 8px 12px;
-    border: 1px solid rgba(255, 255, 252, 0.18); border-radius: 999px; background: #0D0B14; color: #FFFFFC;
-    font: 500 14px/1.4 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  }
-  .dash-skip a:focus { left: 12px; }
-  /* Read by screen readers, not shown. */
-  .dash-sr {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
-    overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
-  }
-  /* The light theme, from the device's setting or the switch in the dashboard's header (site/theme.js
-     sets data-cdf-theme before the page first paints). Screen only: printing has its own rules, below. */
-  @media screen {
-    :root[data-cdf-theme="light"] { color-scheme: light; }
-    :root[data-cdf-theme="light"], :root[data-cdf-theme="light"] body { background: #F5F4EF; }
-    [data-cdf-theme="light"] .dash-note { color: rgba(3, 2, 6, 0.74); }
-    [data-cdf-theme="light"] .dash-note h1 { color: #030206; }
-    [data-cdf-theme="light"] .dash-note a { color: #6A3FE0; }
-    [data-cdf-theme="light"] .dash-skip a { border-color: rgba(3, 2, 6, 0.20); background: #FFFFFC; color: #030206; }
-  }
-  /* Printing: dark text on white. The dashboard's own print rules are in site/dashboard.html. */
-  @media print {
-    :root { color-scheme: light; }
-    html, body { background: #fff; }
-    #dash-root { padding-bottom: 0; }
-    .dash-note { color: #030206; }
-    .dash-note a { color: #6A3FE0; }
-    .dash-skip { display: none; }
-  }
-</style>
-<!-- Without JavaScript the loading note would never go, so it is hidden; the note below explains. -->
-<noscript><style>#dash-root > .dash-note { display: none; }</style></noscript>
+<!-- This page's styles, then the dashboard's: both load before the first paint, so the dashboard shows
+     styled as soon as site/runtime.js puts it in place. -->
+<link rel="stylesheet" href="site/index.css">
+<link rel="stylesheet" href="site/dashboard.css">
 <!-- Not deferred: it applies the reader's colour theme before anything is painted. -->
 <script src="site/theme.js"></script>
 <script src="site/d3.v7.9.2.min.js" defer></script>
