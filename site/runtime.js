@@ -2,9 +2,8 @@
  * Static runtime for the Canton Development Fund dashboard.
  *
  * site/dashboard.html and site/dashboard.js are the dashboard page. They are written
- * against a small host API: a `dash` object (calc, data, draw, onData, and two hooks
- * this host leaves empty), the d3 library and the data. This file provides them on
- * the public site.
+ * against a small API: a `dash` object (calc, data and draw), the d3 library and the
+ * data. This file provides them.
  *
  * Data: the hourly build commits dash/manifest.json and the files it lists. A file is
  * used only when its size, sha256 and row count match the manifest, so every figure on
@@ -35,17 +34,12 @@
   const SCRIPT = 'site/dashboard.js'; // the page's script: its calcs, drawings and controls
   const D3 = 'site/d3.v7.9.2.min.js'; // the copy index.html loads before this file
   const DATA = 'dash/'; // the hourly build: manifest.json and the files it lists
-  // The page names its dark-theme logo by its address on the other host that serves it; here
-  // the logo is the repository's copy with the yellow C, as on wallets.canton.foundation.
-  const LOGO_BLOB = '/_blob/28046e656308f3007f42aae8b02e7e93';
-  const LOGO = 'Canton-Foundation-Logo-Yellow.png';
   // The data files, by their ids in dash/manifest.json (DATASETS in make_dash_data.py).
   const IDS = ['grants', 'milestones', 'payments', 'weekly', 'proposals', 'approval_speed',
     'rfps', 'teams_over_time', 'votes', 'build'];
-  // Seconds between tries while some file does not match the manifest. Together they
-  // span more than 10 minutes, enough to outlast a deploy or a cache on the way. Once the
-  // first try and SHOW_FAILED_AFTER more have failed, parts still missing say they didn't
-  // load; the tries go on, and a later match draws them.
+  // Seconds between tries while some file does not match the manifest (a load that
+  // straddles a deploy, say). Once the first try and SHOW_FAILED_AFTER more have failed,
+  // parts still missing say they didn't load; the tries go on, and a later match draws them.
   const RETRY = [3, 10, 30, 60, 120, 240, 300];
   const SHOW_FAILED_AFTER = 2;
   // Seconds before each further try at the page, its script or d3: five tries in all.
@@ -58,7 +52,8 @@
   const PAGE_DEADLINE = 60 * 1000;
   const DATA_DEADLINE = 120 * 1000;
   const LOAD_FAILED = 'The dashboard could not be loaded. Please reload the page.';
-  // Ids of the old site, and the sections of this page that took their place.
+  // Ids of the tabbed page this dashboard replaced (the old page), and the sections of this
+  // page that took their place, so old links still arrive.
   const OLD_ANCHORS = {
     'tab-financials': 'top', tabs: 'top', 'tab-votes': 'votes', 'v-search': 'votes', 'v-kind': 'votes',
     conc: 'teams', months: 'monthly', search: 'ledger', sort: 'ledger',
@@ -72,7 +67,6 @@
   IDS.forEach((id) => { sources[id] = { status: 'loading', data: [] }; });
   const calcs = {}; // id -> {inputs, fn}, from dash.calc
   const draws = {}; // name -> a drawing function, or {mount, update, unmount}, from dash.draw
-  const onData = []; // functions the page asked to run before the drawings run on new data
   const calcCache = new Map(); // id -> {version, result}: a calc's result for one data version
   const mounted = new WeakMap(); // element -> what its drawing's mount() returned
   const widths = new WeakMap(); // element -> its width the last time it was measured
@@ -147,18 +141,6 @@
       if (fn !== undefined) draws[name] = fn;
       if (started) run(name);
     },
-
-    // Register fn to run before the drawings, at the start and on every data change; it
-    // runs at once if the drawings have started.
-    onData(fn) {
-      onData.push(fn);
-      if (started) fn();
-    },
-
-    // Part of the host API the page is written against: this host has no page parameters,
-    // and nothing to do when the page sets a link.
-    params() { return {}; },
-    setLink() {},
   };
   window.dash = dash;
 
@@ -175,6 +157,7 @@
   // (a cached calc result does not read its inputs again).
   function expand(ids) {
     const out = new Set();
+    // Notes id, and the inputs of a calc, once each.
     const add = (id) => {
       if (out.has(id)) return;
       out.add(id);
@@ -221,10 +204,9 @@
     elements().forEach((el) => { if (el.dataset.draw === name) runEl(el); });
   }
 
-  // Run the onData functions, then redraw every element, or with `changed` (a Set of ids)
-  // only those whose drawings read a changed id.
+  // Redraw every element, or with `changed` (a Set of ids) only those whose drawings read
+  // a changed id.
   function runAll(changed) {
-    onData.forEach((fn) => { try { fn(); } catch (e) { console.error('onData:', e); } });
     elements().forEach((el) => {
       const d = changed && deps.get(el);
       if (d && ![...d].some((id) => changed.has(id))) return;
@@ -313,13 +295,18 @@
     }
     started = true;
     runAll();
+    // Charts fit their margins to their labels. If the fonts were still loading during that first drawing (it then
+    // measured a fallback font), everything is drawn again once they are in.
+    if (document.fonts && document.fonts.status === 'loading') {
+      document.fonts.ready.then(() => { if (!stopped) keepFocus(() => runAll()); });
+    }
     if (resized) elements().forEach((el) => resized.observe(el));
     maybeScroll(settled());
   }
 
   // ---- links to sections ----
 
-  // The id of the section a link's #hash names, with an old site's id mapped to the section
+  // The id of the section a link's #hash names, with an old-page id mapped to the section
   // that took its place; null when there is none or the hash is not valid percent-encoding.
   function sectionOf(hash) {
     let id = '';
@@ -332,7 +319,7 @@
   // screen and either all of it is in or nothing is loading any more (some parts failed).
   // A fragment navigation, unlike a plain scroll, also moves the point where Tab starts.
   // The jump happens only if the reader has not scrolled (scrollY under 10 px) nor moved
-  // focus; otherwise only the address is corrected (an old site's id becomes the section's).
+  // focus; otherwise only the address is corrected (an old-page id becomes the section's).
   // Acts once per page load.
   function maybeScroll(force) {
     if (scrolled || !started || !shown || !(force || shown.complete)) return;
@@ -351,7 +338,7 @@
     }
   }
 
-  // An old-site link followed on an open page goes to the section that took its place.
+  // An old-page link followed on an open page goes to the section that took its place.
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
     if (own(OLD_ANCHORS, id) && document.getElementById(OLD_ANCHORS[id])) location.replace('#' + OLD_ANCHORS[id]);
@@ -426,6 +413,7 @@
     const s = document.createElement('script');
     let over = false; // set once this try has failed or timed out, so it is not handled twice
     let t = 0;
+    // After a failed or timed-out try: schedule the next one, or give up after the last.
     const next = () => {
       if (over || started || stopped) return;
       over = true;
@@ -452,9 +440,7 @@
       fail(LOAD_FAILED);
       return;
     }
-    // The page was written for a host that serves its logo from an upload and loads its
-    // script itself; here the logo is the repository's copy and the script is added below.
-    root.innerHTML = page.html.split(LOGO_BLOB).join(LOGO).replace(/<script\b[^>]*><\/script>/gi, '');
+    root.innerHTML = page.html;
     skipLinks(true);
     if (!(await d3Ready)) {
       fail(LOAD_FAILED);

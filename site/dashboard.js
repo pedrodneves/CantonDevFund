@@ -1,6 +1,6 @@
 // The Canton Development Fund dashboard: its calculations, number and date formats, and drawings.
 //
-// dashboard.html is the page's markup; this script fills it in. The host gives it d3 and a small API:
+// dashboard.html is the page's markup; this script fills it in. site/runtime.js gives it d3 and a small API:
 //   dash.calc(id, spec)  registers a calculation: spec.fn gets the data of the data sets or calculations
 //                        named in spec.inputs, in that order, and returns its result.
 //   dash.data(id)        returns {status, data} for a data set or calculation; status is 'loading', 'ok'
@@ -8,51 +8,49 @@
 //   dash.draw(name, fn)  registers the drawing of every element with data-draw="name": fn(element) draws
 //                        one. A drawing that keeps something between draws (a timer, say) registers
 //                        {mount, update, unmount} instead. dash.draw(name) on its own draws them again.
-// The host draws an element again when data it read changes (site/runtime.js says how). This file and
-// dashboard.html run unchanged on a second host with the same API, so they use nothing else from it.
+// The runtime draws an element again when data it read changes (site/runtime.js says how).
 // A drawing can run as soon as it is registered, so whatever it uses is defined above it.
 
-// ---------- Calculations (readers can open each one in Sources) ----------
-// Each one's title and description say what it works out. Its fn is what a reader opens, so each fn
-// is complete on its own and uses none of the helpers further down.
+// ---------- Calculations ----------
+// Each one is worked out from the data sets or calculations named in its inputs, and kept until the data changes.
 
+// The sum of field `f` over `rows`; a missing or non-numeric value counts as 0.
+const sumOf = (rows, f) => rows.reduce((a, r) => a + (Number(r[f]) || 0), 0);
+// The value of measure `m` in the proposals data set (rows of {measure, value}); 0 when it is not there.
+const measure = (proposals, m) => Number((proposals.find((r) => r.measure === m) || {}).value) || 0;
+
+// Fund totals. Committed and still to pay are summed over every approved grant. Paid is every payment from the fund,
+// so it includes any payment not yet tied to a grant; still to pay counts only the payments tied to one.
 dash.calc('totals', {
-  inputs: ['grants', 'payments'],
-  title: 'Fund totals',
-  description: 'Committed and still to pay, summed over every approved grant. Paid is every payment from the fund, so it includes any payment not yet tied to a grant; still to pay counts only the payments tied to one.',
-  fn: (grants, payments) => {
-    const sum = (f) => grants.reduce((a, g) => a + (Number(g[f]) || 0), 0);
-    const committed = sum('committed');
-    const paid = payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
-    const perTeam = {};
-    grants.forEach((g) => { perTeam[g.lead_team] = (perTeam[g.lead_team] || 0) + 1; });
+  inputs: ['grants', 'payments', 'teams'],
+  fn: (grants, payments, teams) => {
+    const committed = sumOf(grants, 'committed');
+    const paid = sumOf(payments, 'amount');
     return [{
       committed,
       paid,
-      remaining: committed - sum('paid'),
+      remaining: committed - sumOf(grants, 'paid'),
       paid_share: committed ? paid / committed : 0,
-      waiting_cc: sum('accepted_unpaid') + sum('in_vote'),
+      waiting_cc: sumOf(grants, 'accepted_unpaid') + sumOf(grants, 'in_vote'),
       grants: grants.length,
-      teams: Object.keys(perTeam).length,
-      repeat_teams: Object.values(perTeam).filter((n) => n > 1).length,
+      teams: teams.length,
+      repeat_teams: teams.filter((t) => t.grants > 1).length,
     }];
   },
 });
 
+// The number of on-chain payments from the fund that Lighthouse records.
 dash.calc('payment_count', {
   inputs: ['payments'],
-  title: 'Number of payments',
-  description: 'On-chain payments from the fund that Lighthouse records.',
   fn: (payments) => payments.length,
 });
 
+// Where the committed money is: committed CC split into paid, approved but unpaid, in a vote, vote failed and not
+// yet delivered, each with its share of the whole.
 dash.calc('budget', {
   inputs: ['grants'],
-  title: 'Where the committed money is',
-  description: 'Committed CC split into paid, approved but unpaid, in a vote, vote failed and not yet delivered.',
   fn: (grants) => {
-    const sum = (f) => grants.reduce((a, g) => a + (Number(g[f]) || 0), 0);
-    const committed = sum('committed');
+    const committed = sumOf(grants, 'committed');
     return [
       ['paid', 'Paid', 'paid'],
       ['accepted_unpaid', 'Approved, awaiting payment', 'accepted_unpaid'],
@@ -60,16 +58,15 @@ dash.calc('budget', {
       ['vote_failed', 'Vote failed, to redeliver', 'vote_failed'],
       ['not_delivered', 'Not yet delivered', 'not_delivered'],
     ].map(([part, label, field]) => {
-      const amount = sum(field);
+      const amount = sumOf(grants, field);
       return { part, label, amount, share: committed ? amount / committed : 0 };
     });
   },
 });
 
+// Milestones waiting on the fund: approved by vote but unpaid, and in a vote now.
 dash.calc('waiting', {
   inputs: ['milestones'],
-  title: 'Milestones waiting on the fund',
-  description: 'Milestones approved by vote but unpaid, and milestones in a vote now.',
   fn: (milestones) => {
     const accepted = milestones.filter((m) => m.status === 'accepted').length;
     const voting = milestones.filter((m) => m.status === 'voting').length;
@@ -77,10 +74,9 @@ dash.calc('waiting', {
   },
 });
 
+// Milestones by status: how many are in each, and the CC they carry where an amount is given.
 dash.calc('ms_status', {
   inputs: ['milestones'],
-  title: 'Milestones by status',
-  description: 'How many milestones are in each status, and the CC they carry where an amount is given.',
   fn: (milestones) => [
     ['paid', 'Paid'],
     ['accepted', 'Approved, awaiting payment'],
@@ -90,19 +86,13 @@ dash.calc('ms_status', {
     ['closed', 'Closed'],
   ].map(([status, label]) => {
     const rows = milestones.filter((m) => m.status === status);
-    return {
-      status,
-      label,
-      milestones: rows.length,
-      amount: rows.reduce((a, m) => a + (Number(m.amount) || 0), 0),
-    };
+    return { status, label, milestones: rows.length, amount: sumOf(rows, 'amount') };
   }),
 });
 
+// Paid by month: payments summed by calendar month, oldest first.
 dash.calc('monthly_paid', {
   inputs: ['payments'],
-  title: 'Paid by month',
-  description: 'Payments summed by calendar month.',
   fn: (payments) => {
     const by = {};
     payments.forEach((p) => {
@@ -114,10 +104,9 @@ dash.calc('monthly_paid', {
   },
 });
 
+// Committed and paid by team: grants summed by the team that leads them, largest committed first.
 dash.calc('teams', {
   inputs: ['grants'],
-  title: 'Committed and paid by team',
-  description: 'Grants summed by the team that leads them, largest committed first.',
   fn: (grants) => {
     const by = {};
     grants.forEach((g) => {
@@ -131,37 +120,25 @@ dash.calc('teams', {
   },
 });
 
+// The share held by the top 3 teams: the committed CC of the three teams with the most, over all committed CC.
 dash.calc('top3_share', {
-  inputs: ['grants'],
-  title: 'Share held by the top 3 teams',
-  description: 'Committed CC of the three teams with the most, over all committed CC.',
-  fn: (grants) => {
-    const by = {};
-    let total = 0;
-    grants.forEach((g) => {
-      const c = Number(g.committed) || 0;
-      by[g.lead_team] = (by[g.lead_team] || 0) + c;
-      total += c;
-    });
-    const top = Object.values(by).sort((a, b) => b - a).slice(0, 3).reduce((a, c) => a + c, 0);
-    return total ? top / total : 0;
+  inputs: ['teams'],
+  fn: (teams) => {
+    const total = sumOf(teams, 'committed');
+    return total ? sumOf(teams.slice(0, 3), 'committed') / total : 0;
   },
 });
 
+// The share of proposals funded: approved proposals over all proposals submitted.
 dash.calc('approval_rate', {
   inputs: ['proposals'],
-  title: 'Share of proposals funded',
-  description: 'Approved proposals over all proposals submitted.',
-  fn: (proposals) => {
-    const get = (m) => Number((proposals.find((r) => r.measure === m) || {}).value) || 0;
-    return get('submitted') ? get('approved') / get('submitted') : 0;
-  },
+  fn: (proposals) => (measure(proposals, 'submitted') ? measure(proposals, 'approved') / measure(proposals, 'submitted') : 0),
 });
 
+// Votes by result: proposals and milestones put to a GitVote vote, counted by the result of their latest vote, and
+// every vote held on them, re-votes included.
 dash.calc('votes_summary', {
   inputs: ['votes'],
-  title: 'Votes by result',
-  description: 'Proposals and milestones put to a GitVote vote, counted by the result of their latest vote, and every vote held on them, re-votes included.',
   fn: (votes) => [{
     total: votes.length,
     in_progress: votes.filter((v) => v.status === 'in_progress').length,
@@ -173,21 +150,18 @@ dash.calc('votes_summary', {
 
 // ---------- Page state ----------
 
-// Page state that survives redraws, and a rerun of this script when the page is rebuilt (after an edit or an update).
-// State left by a script with another CDF_STATE is set aside, so raise CDF_STATE whenever the state's shape changes.
+// What the reader has set on the page, kept across redraws:
 //   sort, q      the ledger's sort and search box.
 //   team         set when a team bar is clicked: the ledger then lists that team's own grants.
 //   allPay       the payments table lists every payment, not only the latest.
 //   open         keys of the ledger rows that are expanded.
 //   refocus      key of the ledger row to give keyboard focus to when the ledger is next drawn.
 //   vq, vstatus, vkind   the votes table's search and filters.
-const CDF_STATE = 4;
-const cdf = window.cdf && window.cdf.v === CDF_STATE ? window.cdf
-  : (window.cdf = { v: CDF_STATE, sort: 'committed', q: '', team: null, allPay: false, open: new Set(), refocus: null,
-    vq: '', vstatus: 'all', vkind: 'all' });
-cdf.refocus = null; // a focus asked for by the run before this one has nothing left to go to
+const state = {
+  sort: 'committed', q: '', team: null, allPay: false, open: new Set(), refocus: null, vq: '', vstatus: 'all', vkind: 'all',
+};
 
-// ---------- Formatting: the same rules as the Dev Fund site ----------
+// ---------- Formatting ----------
 
 // Wraps a formatter so that a missing value, or one that is not a number, shows as a dash.
 const orDash = (format) => (v) => (v == null || isNaN(v) ? '—' : format(v));
@@ -255,16 +229,6 @@ function link(text, url, cls) {
   return a;
 }
 
-// Labels a drawn figure with the data it shows, with the attributes the markup's own figures carry:
-// data-source (a data set or calculation), data-field, and data-where ("field=value") for its row.
-// Returns the node.
-function mark(node, source, field, where) {
-  node.dataset.source = source;
-  node.dataset.field = field;
-  if (where) node.dataset.where = where;
-  return node;
-}
-
 // Milestone statuses: the pill's word, icon and colour class, and the colour of the status's bar.
 const MS = {
   paid: { tag: 'Paid', icon: '✓', cls: 'paid', mark: 'var(--c-paid)' },
@@ -314,6 +278,7 @@ function makeTip(box) {
   const t = el('div', 'cdf-tip');
   t.hidden = true;
   box.append(t);
+  // Writes the title and rows into the tooltip and shows it.
   const fill = (title, rows) => {
     t.replaceChildren(el('div', 'cdf-tip-t', title), ...rows.map((r) => el('div', 'cdf-tip-r', r)));
     t.hidden = false;
@@ -345,6 +310,7 @@ function makeTip(box) {
 // Opens `tip` with `title` and `rows` on `node` by hover, a tap or keyboard focus, so no value needs a mouse.
 // Escape, blur and a mouse or pen leaving close it; a tap's tooltip stays open after the finger lifts.
 function bindTip(node, tip, title, rows) {
+  // Opens the tooltip where the pointer is.
   const show = (ev) => tip.show(ev, title, rows);
   node.addEventListener('pointermove', show);
   node.addEventListener('pointerdown', show);
@@ -397,7 +363,7 @@ function svgIn(box, height, label) {
     .attr('role', 'group').attr('aria-label', label);
 }
 
-// One bar split into parts, like the site's share bar: each part as wide as its share of the total, and labelled
+// One bar split into parts: each part as wide as its share of the total, and labelled
 // inside where it is over 5% of it. parts: [{label, value, cls}], where cls picks the colour (.cdf-seg-*); parts with
 // no value are left out. opts.inline(v) formats a value inside its part and opts.full(v) in the tooltip, which also
 // gives the share "of " + opts.totalLabel; opts.aria labels the whole bar.
@@ -481,24 +447,18 @@ dash.draw('progress', (box) => {
   if (!ready(box, d)) return;
   const t = d.data[0];
   box.replaceChildren();
-  // A figure from the totals row, labelled with its field like the markup's figures.
-  const total = (text, field) => {
-    const s = mark(el('span', null, text), 'totals', field);
-    s.dataset.row = '0';
-    return s;
-  };
   const track = el('div', 'cdf-progress-track');
   track.setAttribute('role', 'img');
   track.setAttribute('aria-label', FMT.pct1(t.paid_share) + ' of the committed CC has been paid');
   const fill = el('div', 'cdf-progress-fill');
   fill.style.width = Math.max(0, Math.min(100, (Number(t.paid_share) || 0) * 100)) + '%';
   const val = el('span', 'cdf-progress-val');
-  val.append(total(FMT.cc(t.paid), 'paid'), document.createTextNode(' CC'));
+  val.append(el('span', null, FMT.cc(t.paid)), document.createTextNode(' CC'));
   fill.append(val);
   const pct = el('div', 'cdf-progress-pct');
   const ofWrap = el('span', 'cdf-progress-of');
-  ofWrap.append(document.createTextNode('of '), total(FMT.cc(t.committed), 'committed'), document.createTextNode(' committed'));
-  pct.append(total(FMT.pct1(t.paid_share), 'paid_share'), ofWrap);
+  ofWrap.append(document.createTextNode('of '), el('span', null, FMT.cc(t.committed)), document.createTextNode(' committed'));
+  pct.append(el('span', null, FMT.pct1(t.paid_share)), ofWrap);
   track.append(fill, pct);
   box.append(track);
   // The fill keeps its true width; when it is too short for its label and padding (a phone, or little paid),
@@ -524,11 +484,10 @@ dash.draw('budget-bar', (box) => {
 dash.draw('proposals-bar', (box) => {
   const d = dash.data('proposals');
   if (!ready(box, d)) return;
-  const get = (m) => Number((d.data.find((r) => r.measure === m) || {}).value) || 0;
   const parts = [
-    { label: 'Approved and funded', value: get('approved'), cls: 'committed' },
-    { label: 'Still open', value: get('open'), cls: 'approved' },
-    { label: 'Closed without funding', value: get('closed_unfunded'), cls: 'track' },
+    { label: 'Approved and funded', value: measure(d.data, 'approved'), cls: 'committed' },
+    { label: 'Still open', value: measure(d.data, 'open'), cls: 'approved' },
+    { label: 'Closed without funding', value: measure(d.data, 'closed_unfunded'), cls: 'track' },
   ];
   if (!parts.some((p) => p.value > 0)) { nothingYet(box); return; }
   shareBar(box, parts, {
@@ -568,6 +527,8 @@ const hoverDot = (svg, color) => svg.append('circle').attr('r', 4).style('fill',
 function lineFocus(rect, rows, x, tip, opts) {
   const bis = d3.bisector((r) => r.date).center;
   let cur = rows.length - 1;
+  // Moves to row i (kept within the rows): updates the slider's value, the markers and the tooltip, which follows the
+  // pointer event `ev` or, without one, sits on the marked point.
   const pick = (i, ev) => {
     cur = Math.max(0, Math.min(rows.length - 1, i));
     const r = rows[cur];
@@ -575,6 +536,7 @@ function lineFocus(rect, rows, x, tip, opts) {
     const anchor = opts.mark(r);
     if (ev) tip.show(ev, opts.title(r), opts.lines(r)); else tip.showAt(anchor, opts.title(r), opts.lines(r));
   };
+  // Hides the markers and the tooltip.
   const hide = () => { opts.unmark(); tip.hide(); };
   rect.attr('class', 'cdf-hit').attr('tabindex', 0)
     .attr('role', 'slider').attr('aria-valuemin', 0).attr('aria-valuemax', rows.length - 1)
@@ -678,7 +640,7 @@ dash.draw('teams-growth', (box) => {
   });
 });
 
-// ---------- Column charts (the site's month bars) ----------
+// ---------- Column charts ----------
 
 // Columns with their value on top and their label under them; hovering or focusing a column opens its tooltip.
 // rows: [{key, label, value}], in order. opts: gradId, top and bottom (the columns' gradient: its id and colours),
@@ -803,6 +765,8 @@ dash.draw('ms-status', (box) => {
 
 // How many teams the team chart shows (the panel's note says the same).
 const TOP_TEAMS = 10;
+// The ledger's search box: a click on a team bar writes the team into it.
+const ledgerSearch = document.getElementById('ledger-search');
 
 // Committed and paid CC of the teams with the most committed. A click on a team lists its grants in the ledger.
 dash.draw('teams', (box) => {
@@ -824,13 +788,13 @@ dash.draw('teams', (box) => {
     clickHint: 'Shows its grants in the ledger',
     onClick: (r) => {
       // The ledger lists the grants this team leads: the same grants the bar adds up.
-      cdf.q = r.team;
-      cdf.team = r.team;
-      document.querySelectorAll('#ledger-search').forEach((i) => { i.value = r.team; });
+      state.q = r.team;
+      state.team = r.team;
+      if (ledgerSearch) ledgerSearch.value = r.team;
       // Keyboard focus goes with the page: the ledger drawing focuses this team's first grant.
       const gd = dash.data('grants');
       const first = gd.status === 'ok' ? filteredGrants(gd.data)[0] : null;
-      if (first) cdf.refocus = String(first.pr);
+      if (first) state.refocus = String(first.pr);
       redrawLedger();
       const target = document.getElementById('ledger');
       if (target) target.scrollIntoView({ behavior: scrollMode(), block: 'start' });
@@ -902,6 +866,14 @@ dash.draw('waiting-table', (tbody) => {
 
 // How many payments the payments table lists until "Show all payments" is pressed (its other button says 12 too).
 const LATEST_PAYMENTS = 12;
+// The payments table's buttons, "Show all payments" and "Show the latest 12".
+const payMore = document.getElementById('pay-more');
+const payLess = document.getElementById('pay-less');
+// Shows the one button that changes what the payments table lists, if it has more payments than it lists at first.
+function showPayButtons(many) {
+  if (payMore) payMore.hidden = !many || state.allPay;
+  if (payLess) payLess.hidden = !many || !state.allPay;
+}
 // A payment's mint time where the row has it, else its day: a test transfer
 // sorts before the payment it checks the wallet for.
 const payAt = (p) => String(p.at || p.date || '');
@@ -924,7 +896,7 @@ dash.draw('payments-table', (tbody) => {
   const d = dash.data('payments');
   if (!tableReady(tbody, d, 4)) return;
   const all = d.data.slice().sort((a, b) => byPayAt(b, a));
-  const rows = cdf.allPay ? all : all.slice(0, LATEST_PAYMENTS);
+  const rows = state.allPay ? all : all.slice(0, LATEST_PAYMENTS);
   tbody.replaceChildren(...rows.map((p) => {
     const tr = tableRow(p.id);
     const grant = el('td');
@@ -941,23 +913,19 @@ dash.draw('payments-table', (tbody) => {
     return tr;
   }));
   if (!rows.length) emptyRow(tbody, 4, 'No payments yet.');
-  // The buttons only matter when there are more payments than the table lists at first.
-  const many = all.length > LATEST_PAYMENTS;
-  document.querySelectorAll('#pay-more').forEach((x) => { x.hidden = !many || cdf.allPay; });
-  document.querySelectorAll('#pay-less').forEach((x) => { x.hidden = !many || !cdf.allPay; });
+  showPayButtons(all.length > LATEST_PAYMENTS);
 });
 
 // "Show all payments" and "Show the latest 12": only one of the two shows at a time.
-document.querySelectorAll('#pay-more, #pay-less').forEach((b) => {
+[payMore, payLess].filter(Boolean).forEach((b) => {
   // Focus moves to the partner button after a press, so a held key must not press that one too.
   b.addEventListener('keydown', (ev) => { if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault(); });
   b.addEventListener('click', () => {
-    cdf.allPay = b.id === 'pay-more';
-    document.querySelectorAll('#pay-more').forEach((x) => { x.hidden = cdf.allPay; });
-    document.querySelectorAll('#pay-less').forEach((x) => { x.hidden = !cdf.allPay; });
+    state.allPay = b === payMore;
+    showPayButtons(true);
     dash.draw('payments-table');
     // The pressed button is now hidden, so keyboard focus moves to its partner.
-    const next = document.querySelector(cdf.allPay ? '#pay-less' : '#pay-more');
+    const next = state.allPay ? payLess : payMore;
     if (next && !next.hidden) next.focus();
   });
 });
@@ -987,17 +955,17 @@ dash.draw('rfp-table', (tbody) => {
   if (!rows.length) emptyRow(tbody, 6, 'No RFPs yet.');
 });
 
-// ---------- Per-grant ledger (the site's ledger; rows expand) ----------
+// ---------- Per-grant ledger (rows expand) ----------
 
-// The grants the ledger lists, in its sort order (cdf.sort): by approval, the newest first; by organization, A to Z;
+// The grants the ledger lists, in its sort order (state.sort): by approval, the newest first; by organization, A to Z;
 // by any other field, the largest first.
 function filteredGrants(rows) {
-  const q = (cdf.q || '').trim().toLowerCase();
+  const q = (state.q || '').trim().toLowerCase();
   // After a team bar click: exactly the grants that team leads. Otherwise a text search over organization and proposal.
-  const byTeam = cdf.team && q === String(cdf.team).toLowerCase();
-  const out = byTeam ? rows.filter((g) => g.lead_team === cdf.team)
+  const byTeam = state.team && q === String(state.team).toLowerCase();
+  const out = byTeam ? rows.filter((g) => g.lead_team === state.team)
     : q ? rows.filter((g) => (String(g.team) + ' ' + String(g.name)).toLowerCase().includes(q)) : rows.slice();
-  const key = cdf.sort;
+  const key = state.sort;
   out.sort((a, b) => {
     if (key === 'approved') return String(b.approved || '').localeCompare(String(a.approved || ''));
     if (key === 'team') return String(a.team || '').localeCompare(String(b.team || ''));
@@ -1021,6 +989,7 @@ function detailRow(g, milestones, payments, msStatus, payStatus) {
   td.colSpan = 8;
   const wrap = el('div', 'cdf-detailwrap');
   const meta = el('div', 'cdf-dmeta');
+  // A "label value" pair, the value in bold.
   const item = (label, value) => { const s = el('span', null, label + ' '); s.append(el('b', null, value)); return s; };
   meta.append(item('Approved', isoDay(g.approved)));
   if (g.term) meta.append(item('Term', String(g.term)));
@@ -1054,7 +1023,7 @@ function detailRow(g, milestones, payments, msStatus, payStatus) {
     payments.slice().sort(byPayAt).forEach((p) => {
       const row = el('div', 'cdf-txrow');
       const amt = el('span', 'cdf-amt');
-      amt.append(mark(el('span', null, FMT.full(Number(p.amount))), 'payments', 'amount', 'id=' + encodeURIComponent(p.id)), document.createTextNode(' CC'));
+      amt.append(el('span', null, FMT.full(Number(p.amount))), document.createTextNode(' CC'));
       const ref = paymentRef(p);
       const right = el('span');
       if (ref) right.append(link(ref, p.issue_url, 'cdf-txsrc'));
@@ -1084,13 +1053,14 @@ dash.draw('ledger', (tbody) => {
   const out = [];
   rows.forEach((g) => {
     const key = String(g.pr);
-    const isOpen = cdf.open.has(key);
+    const isOpen = state.open.has(key);
     const tr = tableRow(key, 'cdf-grow');
     tr.tabIndex = 0;
     tr.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    // Opens or closes this row's detail row, keeping keyboard focus on the row.
     const toggle = () => {
-      if (cdf.open.has(key)) cdf.open.delete(key); else cdf.open.add(key);
-      cdf.refocus = key;
+      if (state.open.has(key)) state.open.delete(key); else state.open.add(key);
+      state.refocus = key;
       dash.draw('ledger');
     };
     tr.addEventListener('click', toggle);
@@ -1128,9 +1098,9 @@ dash.draw('ledger', (tbody) => {
   tbody.replaceChildren(...out);
   if (!rows.length) emptyRow(tbody, 8, d.data.length ? 'No organization or proposal matches that search.' : 'No grants yet.');
   // A row that was just opened or closed keeps keyboard focus through the redraw.
-  if (cdf.refocus != null) {
-    const k = encodeURIComponent(cdf.refocus);
-    cdf.refocus = null;
+  if (state.refocus != null) {
+    const k = encodeURIComponent(state.refocus);
+    state.refocus = null;
     const back = [...tbody.querySelectorAll('tr.cdf-grow')].find((x) => x.dataset.key === k);
     if (back) back.focus({ preventScroll: true });
   }
@@ -1144,25 +1114,26 @@ dash.draw('grants-count', (node) => {
   node.textContent = n === d.data.length ? d.data.length + ' grants' : 'Showing ' + n + ' of ' + d.data.length + ' grants';
 });
 
-// The ledger's controls. After a rerun of this script the controls are new, so each first shows the state kept in cdf.
-document.querySelectorAll('#ledger-search').forEach((inp) => {
-  inp.value = cdf.q;
-  inp.addEventListener('input', () => {
-    cdf.q = inp.value;
-    cdf.team = null; // typing goes back to a text search
+// The ledger's controls. Each first shows the state, so a value the browser restored into it (going back to the page,
+// say) does not disagree with what the ledger lists.
+if (ledgerSearch) {
+  ledgerSearch.value = state.q;
+  ledgerSearch.addEventListener('input', () => {
+    state.q = ledgerSearch.value;
+    state.team = null; // typing goes back to a text search
     redrawLedger();
   });
-});
-
-document.querySelectorAll('#ledger-sort').forEach((sel) => {
-  sel.value = cdf.sort;
-  sel.addEventListener('change', () => {
-    cdf.sort = sel.value;
+}
+const ledgerSort = document.getElementById('ledger-sort');
+if (ledgerSort) {
+  ledgerSort.value = state.sort;
+  ledgerSort.addEventListener('change', () => {
+    state.sort = ledgerSort.value;
     dash.draw('ledger');
   });
-});
+}
 
-// ---------- Votes (the site's Votes tab) ----------
+// ---------- Votes ----------
 
 // A vote's result: the pill's word, colour class and icon, and its place in the table's order.
 const VOTE = {
@@ -1173,15 +1144,15 @@ const VOTE = {
 // The tag before a vote's title, by what was voted on.
 const VOTE_KIND = { proposal: 'Proposal', milestone: 'Milestone', issue: 'Vote' };
 
-// The votes that match the search and filters (cdf.vq, cdf.vstatus, cdf.vkind). As on the site: votes in progress
+// The votes that match the search and filters (state.vq, state.vstatus, state.vkind): votes in progress
 // first, then passed, then not passed; the newest issue or PR first in each. The search matches a title, or a
 // number given on its own (with or without '#') matches the issue or PR.
 function filteredVotes(rows) {
-  const q = (cdf.vq || '').trim().toLowerCase();
+  const q = (state.vq || '').trim().toLowerCase();
   const num = /^#?\d+$/.test(q) ? q.replace(/^#/, '') : ''; // an issue or PR number, with or without '#'
   const rank = (v) => (VOTE[v.status] ? VOTE[v.status].order : 3);
-  return rows.filter((v) => (cdf.vstatus === 'all' || v.status === cdf.vstatus)
-      && (cdf.vkind === 'all' || v.kind === cdf.vkind)
+  return rows.filter((v) => (state.vstatus === 'all' || v.status === state.vstatus)
+      && (state.vkind === 'all' || v.kind === state.vkind)
       && (!q || String(v.title || '').toLowerCase().includes(q) || (num !== '' && (String(v.number) === num || String(v.pr) === num))))
     .sort((a, b) => rank(a) - rank(b) || (Number(b.number) || 0) - (Number(a.number) || 0));
 }
@@ -1247,8 +1218,7 @@ dash.draw('votes-table', (tbody) => {
     } else {
       const f = Number(v.favor_pct) || 0;
       const share = el('span', 'cdf-lbl');
-      share.append(mark(el('span', null, d3.format('.2~f')(f)), 'votes', 'favor_pct', 'id=' + encodeURIComponent(String(v.id))),
-        document.createTextNode('% in favour'));
+      share.append(el('span', null, d3.format('.2~f')(f)), document.createTextNode('% in favour'));
       favor.append(share);
       // The share in favour as a bar, with a tick where the threshold sits.
       const tally = el('div', 'cdf-tally');
@@ -1306,28 +1276,22 @@ function redrawVotes() {
   dash.draw('votes-count');
 }
 
-// The votes table's controls; like the ledger's, each first shows the state kept in cdf.
-document.querySelectorAll('#votes-search').forEach((inp) => {
-  inp.value = cdf.vq;
-  inp.addEventListener('input', () => { cdf.vq = inp.value; redrawVotes(); });
-});
-document.querySelectorAll('#votes-status').forEach((sel) => {
-  sel.value = cdf.vstatus;
-  sel.addEventListener('change', () => { cdf.vstatus = sel.value; redrawVotes(); });
-});
-document.querySelectorAll('#votes-kind').forEach((sel) => {
-  sel.value = cdf.vkind;
-  sel.addEventListener('change', () => { cdf.vkind = sel.value; redrawVotes(); });
+// The votes table's controls, each tied to its field of the state; like the ledger's, each first shows the state.
+[['votes-search', 'vq', 'input'], ['votes-status', 'vstatus', 'change'], ['votes-kind', 'vkind', 'change']].forEach(([id, key, ev]) => {
+  const control = document.getElementById(id);
+  if (!control) return;
+  control.value = state[key];
+  control.addEventListener(ev, () => { state[key] = control.value; redrawVotes(); });
 });
 
-// ---------- Colour theme: dark (the site's look) or light ----------
+// ---------- Colour theme: dark or light ----------
 
 // The theme is the root element's data-cdf-theme: "light", or none for dark. It follows the device's light or dark
 // setting, unless the reader picks the other theme with the switch in the header: that choice is kept in this browser
 // as localStorage "cdf-theme". Picking the device's own theme drops a kept choice, so the page follows the device
-// again. site/theme.js applies the theme before the page first paints; this applies it too (for a host without that
-// file), runs the switch and follows the device setting when it changes. Every colour on the page is a style
-// variable, so the styles do the rest and nothing needs drawing again.
+// again. site/theme.js applies the theme before the page first paints; this runs the switch and follows the device
+// setting when it changes. Every colour on the page is a style variable, so the styles do the rest and nothing needs
+// drawing again.
 const THEME_KEY = 'cdf-theme';
 const deviceLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
 
@@ -1374,21 +1338,16 @@ document.querySelectorAll('.cdf-theme button').forEach((b) => {
   });
 });
 
-// With no kept choice, the page follows the device as its setting changes (one that turns dark at dusk, say). The
-// window outlives a rerun of this script, so a rerun takes away the listener of the run before it.
-if (window.cdfThemeWatch) window.cdfThemeWatch.list.removeEventListener('change', window.cdfThemeWatch.fn);
-window.cdfThemeWatch = null;
+// With no kept choice, the page follows the device as its setting changes (one that turns dark at dusk, say).
 if (deviceLight && deviceLight.addEventListener) {
-  const followDevice = () => { if (!keptTheme()) showTheme(deviceTheme()); };
-  deviceLight.addEventListener('change', followDevice);
-  window.cdfThemeWatch = { list: deviceLight, fn: followDevice };
+  deviceLight.addEventListener('change', () => { if (!keptTheme()) showTheme(deviceTheme()); });
 }
 
 // ---------- The bar: its menu marks the section in view ----------
 
 // The bar's menu links to sections of this page, in page order. The link of the last section whose top has come up
 // under the bar is marked as current (aria-current="location"), as the Canton Foundation's other sites mark the page
-// shown. The window outlives a rerun of this script, so a rerun takes away the listener of the run before it.
+// shown.
 const navLinks = [...document.querySelectorAll('.cdf-nav-link[href^="#"]')];
 function markSection() {
   let current = navLinks[0];
@@ -1401,37 +1360,29 @@ function markSection() {
     else a.removeAttribute('aria-current');
   });
 }
-if (window.cdfNavWatch) window.removeEventListener('scroll', window.cdfNavWatch);
 let navQueued = false;
+// On scroll, marks the section in view again, at most once per frame.
 const onNavScroll = () => {
   if (navQueued) return;
   navQueued = true;
   requestAnimationFrame(() => { navQueued = false; markSection(); });
 };
 window.addEventListener('scroll', onNavScroll, { passive: true });
-window.cdfNavWatch = onNavScroll;
 markSection();
 
 // ---------- Printing: the definitions print open ----------
 
-// The window outlives a rerun of this script, so a rerun takes away the listeners of the run before it.
-if (window.cdfPrint) {
-  window.removeEventListener('beforeprint', window.cdfPrint.before);
-  window.removeEventListener('afterprint', window.cdfPrint.after);
-}
-// Listeners an older script left on window can't be taken away, and they run first, so the details' state at print
-// time may be theirs. This keeps the reader's own state instead, and its afterprint, which runs last, puts that back.
+// Before printing, every definition opens; after, each goes back to how the reader left it. Either event can fire
+// twice, so the reader's state is saved only once and put back only once.
 const defs = [...document.querySelectorAll('.cdf-footer details')];
-const readerOpen = new Map(defs.map((x) => [x, x.open]));
-let printing = false;
-defs.forEach((x) => x.addEventListener('toggle', () => { if (!printing) readerOpen.set(x, x.open); }));
-// Before printing: open every definition. After: put back what the reader had open.
-const beforePrint = () => { printing = true; defs.forEach((x) => { x.open = true; }); };
-const afterPrint = () => {
-  if (!printing) return; // either event can fire twice
-  printing = false;
-  defs.forEach((x) => { x.open = readerOpen.get(x); });
-};
-window.addEventListener('beforeprint', beforePrint);
-window.addEventListener('afterprint', afterPrint);
-window.cdfPrint = { before: beforePrint, after: afterPrint };
+let openBeforePrint = null; // each definition's open state when printing began, while printing
+window.addEventListener('beforeprint', () => {
+  if (openBeforePrint) return;
+  openBeforePrint = defs.map((x) => x.open);
+  defs.forEach((x) => { x.open = true; });
+});
+window.addEventListener('afterprint', () => {
+  if (!openBeforePrint) return;
+  defs.forEach((x, i) => { x.open = openBeforePrint[i]; });
+  openBeforePrint = null;
+});

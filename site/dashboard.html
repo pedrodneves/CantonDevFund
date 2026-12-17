@@ -1,12 +1,7 @@
-<meta name="dash-one-writer">
-<meta name="dash-form" content="dashboard">
 <style>
-/* No gutter from the host around the page: .cdf pads itself. */
-#dash-root { --dash-gutter: 0; }
-
 /* The Canton Foundation theme, as on wallets.canton.foundation: Canton Black (#030206) with a soft Canton Yellow wash,
    Canton White text, lilac for links and labels, white primary buttons, small yellow diamonds beside section names,
-   and IBM Plex Sans with Plex Mono for labels (index.html serves both fonts; a host without them shows system fonts).
+   and IBM Plex Sans with Plex Mono for labels (index.html serves both fonts).
    The container queries below measure .cdf. */
 .cdf {
   --bg: #030206; --panel: #0D0B14; --panel2: #14111D; --raised: #1B1726;
@@ -261,7 +256,7 @@
 .cdf-asof b { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cdf b.cdf-stale { color: var(--amber); }
 
-/* Votes (the site's Votes tab) */
+/* Votes */
 .cdf-vstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 18px; }
 .cdf-vstat { min-width: 0; padding: 14px 16px; background: var(--panel2); border: 1px solid var(--border-soft); border-radius: 18px; }
 .cdf-scroll.cdf-tall { max-height: 640px; }
@@ -289,8 +284,8 @@
 @container (max-width: 1000px) {
   .cdf-headline { grid-template-columns: 1fr; }
 }
-/* Where the votes table would not fit (it needs about 1,020px of its card), each vote is a card, as on the site,
-   rather than a wide table to scroll sideways. */
+/* Where the votes table would not fit (it needs about 1,020px of its card), each vote is a card rather than a wide
+   table to scroll sideways. */
 @container (max-width: 1120px) {
   .cdf-ltable.cdf-vtable { min-width: 0; }
   .cdf-vtable thead { display: none; }
@@ -412,8 +407,8 @@
 </style>
 
 <!-- The page. dashboard.js fills in every element with data-draw: data-draw="val" is one figure, picked by
-     data-source (a data set or calculation), data-field, data-row or data-where, and data-fmt; any other data-draw
-     names a drawing there. On legends and tables, data-source, data-field and data-row-key say what data they show. -->
+     data-source (a data set or calculation), data-field, data-row or data-where, and data-fmt; data-draw="asof" is a
+     time stamp, named by data-source and data-field; any other data-draw names a drawing there. -->
 <div class="cdf">
 <div class="cdf-page">
 
@@ -422,9 +417,9 @@
        switch, and how to submit a proposal. -->
   <nav class="cdf-nav" aria-label="Dashboard">
     <a class="cdf-nav-brand" href="#top" aria-label="Canton Foundation Development Fund, top of the page">
-      <!-- The logo for the dark theme: its address is the second host's, and site/runtime.js swaps in the repository's
-           copy. The one for the light theme and print is the repository's Canton-Foundation-Logo-Dark.svg. -->
-      <img class="cdf-logo cdf-logo-ondark" src="/_blob/28046e656308f3007f42aae8b02e7e93" alt="Canton Foundation" width="94" height="26">
+      <!-- The logo with the yellow C for the dark theme, as on wallets.canton.foundation; the one with dark lines for
+           the light theme and print. -->
+      <img class="cdf-logo cdf-logo-ondark" src="Canton-Foundation-Logo-Yellow.png" alt="Canton Foundation" width="94" height="26">
       <img class="cdf-logo cdf-logo-onlight" src="Canton-Foundation-Logo-Dark.svg" alt="Canton Foundation" width="94" height="26">
       <span class="cdf-nav-divider" aria-hidden="true"></span>
       <span class="cdf-nav-title">Development Fund</span>
@@ -456,7 +451,7 @@
   <section class="cdf-headline" id="headline" aria-label="Committed and paid">
     <div class="cdf-bigbar">
       <div class="cdf-lab">Committed vs. paid (all grants)</div>
-      <div class="cdf-progress dash-skeleton" id="progress" data-draw="progress" data-source="totals"></div>
+      <div class="cdf-progress dash-skeleton" id="progress" data-draw="progress"></div>
       <div class="cdf-bigbar-foot">
         <span>Paid <b data-draw="val" data-fmt="full" data-source="totals" data-field="paid" data-row="0">—</b> CC</span>
         <span>Committed <b data-draw="val" data-fmt="full" data-source="totals" data-field="committed" data-row="0">—</b> CC</span>
@@ -480,8 +475,8 @@
   <section class="cdf-panel" id="budget">
     <h2>Where the committed money is</h2>
     <p class="cdf-note">Every grant's committed CC, split by how far its milestones have got.</p>
-    <div class="cdf-share dash-skeleton" id="budget-bar" data-draw="budget-bar" data-source="budget"></div>
-    <div class="cdf-sharelegend" data-source="budget">
+    <div class="cdf-share dash-skeleton" id="budget-bar" data-draw="budget-bar"></div>
+    <div class="cdf-sharelegend">
       <span><i class="cdf-sw cdf-sw-paid"></i>Paid <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=paid" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=paid" data-field="amount">—</span></span>
       <span><i class="cdf-sw cdf-sw-approved"></i>Approved, awaiting payment <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=accepted_unpaid" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=accepted_unpaid" data-field="amount">—</span></span>
       <span><i class="cdf-sw cdf-sw-vote"></i>In a vote <b data-draw="val" data-fmt="pct" data-source="budget" data-where="part=in_vote" data-field="share">—</b> · <span data-draw="val" data-fmt="cc" data-source="budget" data-where="part=in_vote" data-field="amount">—</span></span>
@@ -495,16 +490,16 @@
     <section class="cdf-panel" id="over-time">
       <h2>Committed and paid over time</h2>
       <p class="cdf-note">Running totals, week by week since the first grant.</p>
-      <div class="cdf-legend" data-source="weekly">
+      <div class="cdf-legend">
         <span><i class="cdf-sw cdf-sw-line"></i>Committed</span>
         <span><i class="cdf-sw cdf-sw-line cdf-sw-paid"></i>Paid</span>
       </div>
-      <div class="cdf-chart dash-skeleton" id="over-time-chart" data-draw="over-time" data-source="weekly"></div>
+      <div class="cdf-chart dash-skeleton" id="over-time-chart" data-draw="over-time"></div>
     </section>
     <section class="cdf-panel" id="monthly">
       <h2>Paid by month</h2>
       <p class="cdf-note">On-chain payouts in each calendar month, test transfers included.</p>
-      <div class="cdf-chart dash-skeleton" id="monthly-chart" data-draw="monthly" data-source="monthly_paid"></div>
+      <div class="cdf-chart dash-skeleton" id="monthly-chart" data-draw="monthly"></div>
     </section>
   </div>
 
@@ -513,21 +508,21 @@
     <section class="cdf-panel" id="milestones">
       <h2>Milestones by status</h2>
       <p class="cdf-note">Every milestone that has a GitHub issue, by where it stands now. Grants with no milestone issues yet aren't counted.</p>
-      <div class="cdf-chart cdf-mid dash-skeleton" id="ms-chart" data-draw="ms-status" data-source="ms_status"></div>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="ms-chart" data-draw="ms-status"></div>
       <p class="cdf-foot-note">Lateness isn't shown: milestone due dates are free text in the proposals, so they can't be tracked yet.</p>
     </section>
     <section class="cdf-panel" id="proposals">
       <h2>What happens to proposals</h2>
       <p class="cdf-note">All <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=submitted" data-field="value">—</b> proposals from <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=people" data-field="value">—</b> people, by outcome so far.</p>
-      <div class="cdf-share cdf-share-sm dash-skeleton" id="proposals-bar" data-draw="proposals-bar" data-source="proposals"></div>
-      <div class="cdf-sharelegend" data-source="proposals">
+      <div class="cdf-share cdf-share-sm dash-skeleton" id="proposals-bar" data-draw="proposals-bar"></div>
+      <div class="cdf-sharelegend">
         <span><i class="cdf-sw cdf-sw-committed"></i>Approved <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=approved" data-field="value">—</b></span>
         <span><i class="cdf-sw cdf-sw-approved"></i>Still open <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=open" data-field="value">—</b></span>
         <span><i class="cdf-sw cdf-sw-track"></i>Closed without funding <b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=closed_unfunded" data-field="value">—</b></span>
       </div>
       <p class="cdf-foot-note"><b data-draw="val" data-fmt="num" data-source="proposals" data-where="measure=open_over_90_days" data-field="value">—</b> open proposals have waited more than 90 days.</p>
       <h3 id="approval-speed">Median days to approval, by quarter approved</h3>
-      <div class="cdf-chart cdf-mid dash-skeleton" id="speed-chart" data-draw="speed" data-source="approval_speed"></div>
+      <div class="cdf-chart cdf-mid dash-skeleton" id="speed-chart" data-draw="speed"></div>
     </section>
   </div>
 
@@ -536,17 +531,17 @@
     <section class="cdf-panel" id="teams">
       <h2>Teams by committed CC</h2>
       <p class="cdf-note">The 10 teams with the most committed, and how much of it is paid. Click a team to see the grants it leads in the ledger.</p>
-      <div class="cdf-legend" data-source="teams">
+      <div class="cdf-legend">
         <span><i class="cdf-sw cdf-sw-committed"></i>Committed</span>
         <span><i class="cdf-sw cdf-sw-paid"></i>Paid</span>
       </div>
-      <div class="cdf-chart dash-skeleton" id="teams-chart" data-draw="teams" data-source="teams"></div>
+      <div class="cdf-chart dash-skeleton" id="teams-chart" data-draw="teams"></div>
       <p class="cdf-foot-note">The top 3 teams hold <b data-draw="val" data-fmt="pct" data-source="top3_share">—</b> of all committed CC. <b data-draw="val" data-fmt="num" data-source="totals" data-field="repeat_teams" data-row="0">—</b> of <b data-draw="val" data-fmt="num" data-source="totals" data-field="teams" data-row="0">—</b> teams have more than one grant.</p>
     </section>
     <section class="cdf-panel" id="teams-growth">
       <h2>Teams funded over time</h2>
       <p class="cdf-note">Teams with at least one approved grant at each month end, and on the latest day in the data.</p>
-      <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth" data-source="teams_over_time"></div>
+      <div class="cdf-chart dash-skeleton" id="teams-growth-chart" data-draw="teams-growth"></div>
     </section>
   </div>
 
@@ -556,8 +551,8 @@
       <h2>Waiting on the fund</h2>
       <p class="cdf-note">Delivered milestones that are approved but unpaid, or in a vote now.</p>
       <div class="cdf-table-wrap cdf-scroll">
-        <table class="cdf-ltable" data-source="milestones" data-row-key="id">
-          <thead><tr><th data-field="grant">Grant</th><th data-field="milestone">Milestone</th><th data-field="status">Status</th><th class="r" data-field="amount">CC</th></tr></thead>
+        <table class="cdf-ltable">
+          <thead><tr><th>Grant</th><th>Milestone</th><th>Status</th><th class="r">CC</th></tr></thead>
           <tbody data-draw="waiting-table"></tbody>
         </table>
       </div>
@@ -566,8 +561,8 @@
       <h2>Latest payments</h2>
       <p class="cdf-note">On-chain payments from the fund, newest first. A test transfer is the small first payment, usually 10 CC, that checks the grantee’s wallet; it counts toward the milestone.</p>
       <div class="cdf-table-wrap cdf-scroll">
-        <table class="cdf-ltable" data-source="payments" data-row-key="id">
-          <thead><tr><th data-field="date">Date</th><th data-field="grant">Grant</th><th>Milestone</th><th class="r" data-field="amount">CC</th></tr></thead>
+        <table class="cdf-ltable">
+          <thead><tr><th>Date</th><th>Grant</th><th>Milestone</th><th class="r">CC</th></tr></thead>
           <tbody data-draw="payments-table"></tbody>
         </table>
       </div>
@@ -581,8 +576,8 @@
     <h2>RFP coverage</h2>
     <p class="cdf-note">Each request for proposals, with the proposals open against it and the grants it has produced. Each name opens the Foundation’s Proposal Lifecycle Board, filtered to that RFP’s label.</p>
     <div class="cdf-table-wrap">
-      <table class="cdf-ltable cdf-wide" data-source="rfps" data-row-key="n">
-        <thead><tr><th class="r" data-field="n">#</th><th data-field="name">RFP</th><th data-field="area">Area</th><th class="r" data-field="open_proposals">Open proposals</th><th class="r" data-field="approved_grants">Grants</th><th>Status</th></tr></thead>
+      <table class="cdf-ltable cdf-wide">
+        <thead><tr><th class="r">#</th><th>RFP</th><th>Area</th><th class="r">Open proposals</th><th class="r">Grants</th><th>Status</th></tr></thead>
         <tbody data-draw="rfp-table"></tbody>
       </table>
     </div>
@@ -606,16 +601,16 @@
       <span class="cdf-count" data-draw="grants-count" aria-live="polite"></span>
     </div>
     <div class="cdf-table-wrap">
-      <table class="cdf-ltable cdf-wide" data-source="grants" data-row-key="pr">
+      <table class="cdf-ltable cdf-wide">
         <thead><tr>
-          <th data-field="team">Organization / proposal</th>
-          <th data-field="pr">PR</th>
-          <th data-field="approved">Approved</th>
-          <th class="r" data-field="committed">Committed</th>
-          <th class="r" data-field="paid">Paid</th>
-          <th class="r" data-field="remaining">Remaining</th>
-          <th data-field="paid_share">% paid</th>
-          <th class="r" data-field="milestones_waiting">Waiting</th>
+          <th>Organization / proposal</th>
+          <th>PR</th>
+          <th>Approved</th>
+          <th class="r">Committed</th>
+          <th class="r">Paid</th>
+          <th class="r">Remaining</th>
+          <th>% paid</th>
+          <th class="r">Waiting</th>
         </tr></thead>
         <tbody data-draw="ledger"></tbody>
       </table>
@@ -625,7 +620,7 @@
   <section class="cdf-panel" id="votes">
     <h2>Votes</h2>
     <p class="cdf-note">Every proposal and milestone put to a GitVote vote, with its latest result (<b data-draw="val" data-fmt="num" data-source="votes_summary" data-field="rounds" data-row="0">—</b> votes held in all, counting re-votes). In-progress votes show first.</p>
-    <div class="cdf-vstats" data-source="votes_summary">
+    <div class="cdf-vstats">
       <div class="cdf-vstat"><div class="cdf-n"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="total" data-row="0">—</span></div><div class="cdf-l">Proposals &amp; milestones</div></div>
       <div class="cdf-vstat"><div class="cdf-n cdf-a"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="in_progress" data-row="0">—</span></div><div class="cdf-l">In progress</div></div>
       <div class="cdf-vstat"><div class="cdf-n cdf-g"><span class="dash-skeleton" data-draw="val" data-fmt="num" data-source="votes_summary" data-field="passed" data-row="0">—</span></div><div class="cdf-l">Passed</div></div>
@@ -648,16 +643,16 @@
       <span class="cdf-count" data-draw="votes-count" aria-live="polite"></span>
     </div>
     <div class="cdf-table-wrap cdf-scroll cdf-tall">
-      <table class="cdf-ltable cdf-wide cdf-vtable" data-source="votes" data-row-key="id">
+      <table class="cdf-ltable cdf-wide cdf-vtable">
         <thead><tr>
-          <th data-field="title">Vote</th>
-          <th data-field="status">Result</th>
+          <th>Vote</th>
+          <th>Result</th>
           <th>In favour</th>
-          <th class="r" data-field="votes_for">For</th>
-          <th class="r" data-field="votes_against">Against</th>
-          <th class="r" data-field="votes_abstain">Abstain</th>
-          <th class="r" data-field="not_voted">Not voted</th>
-          <th data-field="date">Date</th>
+          <th class="r">For</th>
+          <th class="r">Against</th>
+          <th class="r">Abstain</th>
+          <th class="r">Not voted</th>
+          <th>Date</th>
         </tr></thead>
         <tbody data-draw="votes-table"></tbody>
       </table>
@@ -690,6 +685,3 @@
 
 </div>
 </div>
-
-<!-- The second host loads the page script here; site/runtime.js removes this tag and loads site/dashboard.js itself. -->
-<script src="app.js"></script>
