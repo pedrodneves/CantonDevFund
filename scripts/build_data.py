@@ -95,8 +95,10 @@ LIGHTHOUSE_EVENTS = "https://lighthouse.cantonloop.com/api/dev-fund/grants"
 LIGHTHOUSE_COUPON = "https://lighthouse.cantonloop.com/dev-fund/grant/"
 
 # The Dev Fund project board; filtered on one RFP's label it lists that
-# RFP's proposals.
-PROJECT_BOARD = "https://github.com/orgs/canton-foundation/projects/3/views/1"
+# RFP's proposals. View 3 is the board's table view, which lists them all as
+# rows with their status and labels. View 1 is the column view, which leaves
+# cards in later columns, such as "Voting Live", off screen to the right.
+PROJECT_BOARD = "https://github.com/orgs/canton-foundation/projects/3/views/3"
 
 # Short forms used in headers -> display names. Extend as grantees appear.
 ORG_CANON = {
