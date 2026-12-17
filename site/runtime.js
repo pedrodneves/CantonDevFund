@@ -1,7 +1,8 @@
 /*
  * Static runtime for the Canton Development Fund dashboard.
  *
- * site/dashboard.html and site/dashboard.js are the dashboard page. They are written
+ * site/dashboard.html and site/dashboard.js are the dashboard page (its styles,
+ * site/dashboard.css, index.html links itself). They are written
  * against a small API: a `dash` object (calc, data and draw), the d3 library and the
  * data. This file provides them.
  *
@@ -23,15 +24,15 @@
  * redrawn table row, or in the detail row under it, goes back to the same control of the
  * row with the same key; keyboard focus on a chart goes back to the mark in its place.
  *
- * Browsers check every file with the host on each load, so this file, the page and its
- * script normally come from the same deploy; a load that straddles a deploy can mix them.
+ * Browsers check every file with the host on each load, so this file, the page, its
+ * script and its styles normally come from the same deploy; a load that straddles a deploy can mix them.
  * So a change here must keep working with the previous page, and a page change that needs
  * a newer runtime must go out after that runtime.
  */
 (() => {
   'use strict';
 
-  const PAGE = 'site/dashboard.html'; // the page's markup and styles
+  const PAGE = 'site/dashboard.html'; // the page's markup (index.html links its styles)
   const SCRIPT = 'site/dashboard.js'; // the page's script: its calcs, drawings and controls
   const D3 = 'site/d3.v7.9.2.min.js'; // the copy index.html loads before this file
   const DATA = 'dash/'; // the hourly build: manifest.json and the files it lists

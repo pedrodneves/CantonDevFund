@@ -1456,7 +1456,7 @@
   // shown.
   const navLinks = [...document.querySelectorAll('.cdf-nav-link[href^="#"]')];
   // A section's top has come up under the bar once it is within 36px of where a link to the section stops it:
-  // --nav-clear in site/dashboard.html, the room the bar takes at the top of the window.
+  // --nav-clear in site/dashboard.css, the room the bar takes at the top of the window.
   const underBar = (parseFloat(getComputedStyle(document.querySelector('.cdf')).getPropertyValue('--nav-clear')) || 84) + 36;
   function markSection() {
     let current = navLinks[0];
