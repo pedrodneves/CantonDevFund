@@ -28,8 +28,9 @@
   // The value of measure `m` in the proposals data set (rows of {measure, value}); 0 when it is not there.
   const measure = (proposals, m) => Number((proposals.find((r) => r.measure === m) || {}).value) || 0;
 
-  // Fund totals. Committed and still to pay are summed over every approved grant. Paid is every payment from the fund,
-  // so it includes any payment not yet tied to a grant; still to pay counts only the payments tied to one.
+  // Fund totals. Committed and still to pay are summed over every approved grant; a grant's still to pay is its
+  // committed less the payments tied to it, never below 0. Paid is every payment from the fund, so it includes any
+  // payment not yet tied to a grant.
   dash.calc('totals', {
     inputs: ['grants', 'payments', 'teams'],
     fn: (grants, payments, teams) => {
@@ -38,7 +39,7 @@
       return [{
         committed,
         paid,
-        remaining: committed - sumOf(grants, 'paid'),
+        remaining: sumOf(grants, 'remaining'),
         paid_share: committed ? paid / committed : 0,
         waiting_cc: sumOf(grants, 'accepted_unpaid') + sumOf(grants, 'in_vote'),
         grants: grants.length,
@@ -698,7 +699,7 @@
       return { key: r.month, date, label: String(r.month), value: Number(r.paid) || 0, n: Number(r.payments) || 0 };
     });
     columns(box, rows, {
-      gradId: 'cdf-grad-paid', top: 'var(--green)', bottom: 'var(--green-2)', valueCls: 'cdf-vl cdf-vl-g',
+      gradId: 'cdf-grad-paid', top: 'var(--c-paid)', bottom: 'var(--c-paid)', valueCls: 'cdf-vl cdf-vl-g',
       aria: 'CC paid out in each calendar month',
       valueLabel: (r) => FMT.cc(r.value),
       tipTitle: (r) => monthYearFmt(r.date),
