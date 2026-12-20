@@ -11,8 +11,9 @@ Prints the headline figures for the run's log, then refuses data that looks brok
 A refusal prints a GitHub Actions ::error:: line and exits with status 1: the workflow
 then commits nothing, and data.json, votes.json and dash/ keep their last good files.
 
-Payouts recorded on GitHub that the Lighthouse feed has no minted payment for are
-shown as a ::warning:: and do not stop the build.
+Payouts recorded on GitHub that the Lighthouse feed has no minted payment for, and
+joint grants with no split in JOINT_SPLITS (build_data.py), are shown as a ::warning::
+and do not stop the build.
 """
 import json
 import os
@@ -70,6 +71,11 @@ def main():
         print(f"::warning::{len(miss)} payouts recorded on GitHub have no minted payment in the Lighthouse feed "
               f"(about {rec.get('missing_amount_scheduled') or 0:,.0f} CC scheduled): "
               + ", ".join(f"#{m['issue']} {m['date']} ({m['in_feed']})" for m in miss[:40]))
+    # A joint grant without a JOINT_SPLITS entry is shown split evenly until its proposal's split is added.
+    unchecked = [g for g in d.get("grants") or [] if g.get("split") == "even_unchecked"]
+    if unchecked:
+        print(f"::warning::{len(unchecked)} joint grants have no split in JOINT_SPLITS and are shown split evenly: "
+              + ", ".join(f"#{g['pr']} ({g['org']})" for g in unchecked))
     print(f"OK: {n} grants, {s.get('payments') or 0} payments, paid {s.get('paid') or 0:,.0f}")
 
 

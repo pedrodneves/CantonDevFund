@@ -42,6 +42,10 @@ Counting rules (shown on the dashboard too):
     is that milestone's grant, else the PR the reason names, else the grant
     a non-milestone issue (an amendment) names. Payments that match no grant
     are reported as unmatched.
+  - Teams are the organizations grants pay. A joint grant, paid to two or
+    more, counts toward each one: committed by the split its proposal states
+    (JOINT_SPLITS; evenly when it states none), paid by the organization
+    each payment's reason names.
 
 Run:
   GITHUB_TOKEN=... LIGHTHOUSE_API_KEY=... python3 scripts/build_data.py
@@ -53,7 +57,8 @@ written here, so its field names must not change.
 
 Map of this file, top to bottom (numbers are the sources above):
   HTTP                   raw_file (gh, gh_paged, gh_graphql come from fetch.py)
-  Text helpers           plain, clean_md, to_num, first_date, lead_org, canon_org
+  Text helpers           plain, clean_md, to_num, first_date, partner_orgs,
+                         lead_org, canon_org
   Approved grants (1)    parse_header, parse_committed, table_amounts,
                          milestone_amounts, grant_record, load_grants
   Payments (3)           fetch_lighthouse_events, parse_lighthouse_event,
@@ -66,9 +71,10 @@ Map of this file, top to bottom (numbers are the sources above):
   RFPs (5)               load_rfps, load_rfp_labels, board_url
   Assembly               one function per part of data.json: attribute_payments,
                          reconcile_github_payouts, pick_milestones,
-                         add_grant_figures, proposal_funnel, rfp_coverage,
-                         team_figures, cumulative_timeline. build() reads the
-                         sources in order and calls them; main() writes the file.
+                         add_grant_figures (with grant_shares), proposal_funnel,
+                         rfp_coverage, team_figures, org_totals,
+                         cumulative_timeline. build() reads the sources in
+                         order and calls them; main() writes the file.
 """
 
 import argparse
@@ -113,6 +119,25 @@ ORG_CANON = {
 # Per-PR corrections for a grant whose header can't be parsed. Any key of a
 # grant can be set here, e.g. {123: {"committed": 1_000_000, "org": "X"}}.
 PR_OVERRIDES = {}
+
+# Joint grants: grants paid to two or more organizations. PR -> {organization:
+# CC committed to it}, as the funding section of its proposal states them, or
+# "even" where the proposal gives no amount per organization. Each
+# organization counts its own share in the team figures (grant_shares).
+# Amounts are scaled to the grant's committed total if the two differ (an
+# amendment, say); the build log says so. A grant whose organization cell
+# names more than one ("A and B") and has no entry here is shared evenly,
+# and the build log and check_data.py name it so that its split can be added.
+# A single company with "and" in its name needs an entry naming it alone.
+JOINT_SPLITS = {
+    107: {"Digital Asset": 4_325_000, "Obsidian Systems": 4_025_000},  # milestones 1-4 and the completion bonus
+    606: {"PixelPlex": 1_500_000, "Digital Asset": 1_000_000},
+    912: "even",  # Obsidian Systems and FTP: "the Foundation pays each team its agreed share"
+    926: {"Moonsong Labs": 9_250_000, "Digital Asset": 3_700_000},
+    964: {"Digital Asset": 2_350_000, "Obsidian Systems": 3_500_000},  # with Obsidian's maintenance tranche
+    968: {"Digital Asset": 4_250_000, "Obsidian Systems": 5_250_000},  # with Obsidian's maintenance tranche
+    1107: {"Outer Sunset": 7_500_000, "Digital Asset": 7_500_000},
+}
 
 MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july",
                "august", "september", "october", "november", "december"]
@@ -172,14 +197,30 @@ def first_date(s):
     return m.group(1) if m else ""
 
 
+def partner_orgs(org):
+    """The organizations a grant's organization cell names as paid by it, in
+    its order: 'Digital Asset and Obsidian Systems' -> ['Digital Asset',
+    'Obsidian Systems']. Brackets and an Inc/Ltd suffix go, and a short form
+    becomes its ORG_CANON name. A partner named after "in partnership with"
+    works with the grantee but is not paid by the grant, so it is left out.
+    ['(unspecified)'] when nothing is left."""
+    s = re.sub(r"\([^)]*\)?", " ", org or "")
+    s = re.split(r"\s+in partnership\b", s, flags=re.I)[0]
+    s = re.sub(r",?\s+(?:Inc|Ltd)\b\.?", "", s)
+    out = []
+    for part in re.split(r"\s+(?:and|&|\+)\s+|,", s):
+        name = ORG_CANON.get(part.strip(), part.strip())
+        if name and name not in out:
+            out.append(name)
+    return out or ["(unspecified)"]
+
+
 def lead_org(org):
-    """The lead organization of a grant, to count teams: 'Digital Asset and
-    Obsidian Systems' -> 'Digital Asset'. Partners, brackets and an Inc/Ltd
-    suffix go; a short form becomes its ORG_CANON name. '(unspecified)' when
-    nothing is left."""
-    lead = re.split(r"\s+(?:and|&|\+)\s+|,|\s*\(|\s+in partnership", org or "")[0].strip()
-    lead = re.sub(r",?\s+(?:Inc|Ltd)\.?$", "", lead).strip()
-    return ORG_CANON.get(lead, lead) or "(unspecified)"
+    """The first organization a grant's organization cell names: 'Digital
+    Asset and Obsidian Systems' -> 'Digital Asset'. It stands for the grant
+    where one name is wanted; the team figures count every organization a
+    grant pays (grant_shares)."""
+    return partner_orgs(org)[0]
 
 
 def canon_org(org):
@@ -702,7 +743,8 @@ def load_cached_payments(cache_path):
 
 
 # data.json fields of a payment, and of a coupon that was not paid.
-PAYMENT_KEYS = ("pr_ref", "issue", "ms", "amt", "date", "reason", "grant", "contract_id", "update_id", "status",
+# "to" is the organization a joint grant's payment went to (grant_shares); None otherwise.
+PAYMENT_KEYS = ("pr_ref", "issue", "ms", "amt", "date", "reason", "grant", "to", "contract_id", "update_id", "status",
                 "test", "event_time", "lighthouse_url", "comment_url", "attributed_by")
 UNPAID_KEYS = ("date", "amt", "status", "test", "issue", "grant", "pr_ref", "ms", "reason", "contract_id", "update_id",
                "event_time", "lighthouse_url", "comment_url", "attributed_by")
@@ -1435,8 +1477,62 @@ def payment_row(p, ms):
             "ms_title": msr["ms_title"] if msr else "",
             "test": p["kind"] == "test",
             "label": f"Test transfer · {label}" if p["kind"] == "test" else label,
+            "to": p.get("to"),
             "lighthouse_url": coupon_url(p),
             "comment_url": p.get("comment_url")}
+
+
+def payment_org(reason, orgs):
+    """Which of a joint grant's organizations (`orgs`) a payment went to,
+    from the name its Lighthouse reason starts with: "DA -- PR107 ..." ->
+    'Digital Asset', "Obsidian -- ..." -> 'Obsidian Systems'. That name is a
+    short form in ORG_CANON or the start of one organization's name (case,
+    spaces and punctuation aside). None when it names none of them, or more
+    than one."""
+    m = re.match(r"\s*([A-Za-z][\w.&-]*)", reason or "")
+    if not m:
+        return None
+    key = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    word = key(m.group(1))
+    canon = key(ORG_CANON.get(m.group(1), m.group(1)))
+    hits = [o for o in orgs if key(o) == canon or (len(word) >= 2 and key(o).startswith(word))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def grant_shares(g, pays):
+    """Each organization's share of grant `g` -> (shares, split). shares is
+    [{org, committed, paid}], one per organization the grant pays, in the
+    order its proposal names them. split says where a joint grant's split
+    comes from: "proposal" (amounts in JOINT_SPLITS), "even" (JOINT_SPLITS
+    says the proposal gives none), "even_unchecked" (no JOINT_SPLITS entry
+    yet), or None for a grant paid to one organization.
+
+    `pays` are the grant's payments. Each payment of a joint grant counts for
+    the organization its reason names (payment_org), which is kept on the
+    payment as "to"; one that names none is shared like the committed CC."""
+    stated = JOINT_SPLITS.get(g["pr"])
+    orgs = list(stated) if isinstance(stated, dict) else partner_orgs(g["org"])
+    paid_total = sum(p["amt"] for p in pays)
+    if len(orgs) == 1:
+        return [{"org": orgs[0], "committed": g["committed"], "paid": paid_total}], None
+    if isinstance(stated, dict):
+        total, split = sum(stated.values()), "proposal"
+        weight = {o: v / total for o, v in stated.items()}
+        if abs(total - g["committed"]) >= 1:
+            log(f"  ! #{g['pr']}: JOINT_SPLITS adds up to {total:,.0f} CC but the grant commits "
+                f"{g['committed']:,.0f} CC; each share is scaled to it")
+    else:
+        split = "even" if stated == "even" else "even_unchecked"
+        weight = {o: 1 / len(orgs) for o in orgs}
+        if split == "even_unchecked":
+            log(f"  ! #{g['pr']} pays {' and '.join(orgs)} and has no JOINT_SPLITS entry: shared evenly")
+    paid = dict.fromkeys(orgs, 0.0)
+    for p in pays:
+        p["to"] = payment_org(p.get("reason"), orgs)
+        for o in ([p["to"]] if p["to"] else orgs):
+            paid[o] += p["amt"] * (1 if p["to"] else weight[o])
+    return [{"org": o, "committed": round(g["committed"] * weight[o], 2), "paid": round(paid[o], 2)}
+            for o in orgs], split
 
 
 def grant_budget(committed, disbursed, ms):
@@ -1456,14 +1552,16 @@ def grant_budget(committed, disbursed, ms):
 
 def add_grant_figures(g, ms, pays, pr_info):
     """Fill in one grant for data.json: its milestones, payments ("tx",
-    oldest first), paid figures, budget split, PR labels and title, and its
-    RFPs from those labels. `ms` are its milestones, `pays` its payments and
-    `pr_info` its pull request ({} when unknown). The PR title, when it
-    names the project, replaces the name taken from the file name."""
+    oldest first), paid figures, budget split, each organization's share
+    (grant_shares), PR labels and title, and its RFPs from those labels.
+    `ms` are its milestones, `pays` its payments and `pr_info` its pull
+    request ({} when unknown). The PR title, when it names the project,
+    replaces the name taken from the file name."""
     g.pop("_ms_amounts", None)
     ms = sorted(ms, key=lambda m: (m["n"] if m["n"] is not None else UNNUMBERED_LAST,
                                    month_order(m["month"]), m["issue"]))
     g["milestones"] = [milestone_row(m) for m in ms]
+    g["shares"], g["split"] = grant_shares(g, pays)  # before the payment rows: it names who each payment went to
     # In mint order: a test transfer comes before the payment it checks the wallet for.
     txs = [payment_row(p, ms) for p in sorted(pays, key=lambda x: (x["date"], x.get("event_time") or ""))]
     g["tx"], g["ntx"] = txs, len(txs)
@@ -1561,13 +1659,15 @@ def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
 
 
 def team_figures(glist, today):
-    """Teams are lead organizations -> ({team: date of its first approved
-    grant}, [[month end, teams with a grant by then]], [[month end, teams with
-    two or more grants by then]]), both series with every month from
-    TEAMS_SINCE through today, the current month ending today."""
+    """Teams are the organizations grants pay; a joint grant counts for each
+    of its organizations -> ({team: date of its first approved grant},
+    [[month end, teams with a grant by then]], [[month end, teams with two or
+    more grants by then]]), both series with every month from TEAMS_SINCE
+    through today, the current month ending today."""
     approved = defaultdict(list)  # team -> the approval dates of its grants, earliest first
     for g in sorted(glist, key=lambda g: g["approved"] or "9999"):  # undated grants last
-        approved[g["lead_org"]].append(g["approved"])
+        for s in g["shares"]:
+            approved[s["org"]].append(g["approved"])
     first_grant = {team: dates[0] for team, dates in approved.items()}
     over_time, repeat_over_time, d = [], [], TEAMS_SINCE
     while d <= today:
@@ -1581,14 +1681,18 @@ def team_figures(glist, today):
 
 
 def org_totals(glist):
-    """[{org, committed, disbursed, grants}], one row per lead organization,
-    the largest committed first."""
-    by_org = defaultdict(lambda: {"committed": 0.0, "disbursed": 0.0, "grants": 0})
+    """[{org, committed, disbursed, grants, joint}], one row per organization
+    grants pay, the largest committed first. A joint grant counts its share
+    for each of its organizations (grant_shares) and adds to each one's
+    grants and joint, the number of its grants shared with others."""
+    by_org = defaultdict(lambda: {"committed": 0.0, "disbursed": 0.0, "grants": 0, "joint": 0})
     for g in glist:
-        o = by_org[g["lead_org"]]
-        o["committed"] += g["committed"]
-        o["disbursed"] += g["disbursed"]
-        o["grants"] += 1
+        for s in g["shares"]:
+            o = by_org[s["org"]]
+            o["committed"] += s["committed"]
+            o["disbursed"] += s["paid"]
+            o["grants"] += 1
+            o["joint"] += len(g["shares"]) > 1
     return sorted(({"org": k, **v} for k, v in by_org.items()), key=lambda x: -x["committed"])
 
 

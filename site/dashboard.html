@@ -122,7 +122,7 @@
   <div class="cdf-row">
     <section class="cdf-panel" id="teams">
       <h2>Teams by committed CC</h2>
-      <p class="cdf-note">The 10 teams with the most committed, and how much of it is paid. Click a team to see the grants it leads in the ledger.</p>
+      <p class="cdf-note">The 10 teams with the most committed, and how much of it is paid. A grant shared by two or more teams counts toward each by its share. Click a team to see its grants in the ledger.</p>
       <div class="cdf-legend">
         <span><i class="cdf-sw cdf-sw-committed"></i>Committed</span>
         <span><i class="cdf-sw cdf-sw-paid"></i>Paid</span>
@@ -272,6 +272,8 @@
         <dd>The Total Funding Request in each approved proposal. Where the request names a base amount with more on top, only the base counts; other “up to” amounts count in full. Monthly grants count the monthly rate times their initial term or, with no term, times every month since they started, the current month included.</dd>
         <dt>Paid</dt>
         <dd>Payments recorded by Lighthouse for the Dev Fund, each matched to its milestone by the payout comment that links it on GitHub, else by its transaction, else by the issue or proposal its reason names. A test transfer, the small first payment that checks the grantee’s wallet, counts when it is tied to a grant. A payment not yet tied to a grant counts in the total paid, but not in any grant’s paid or in what is still to pay.</dd>
+        <dt>Teams</dt>
+        <dd>The organizations the grants pay. A joint grant, shared by two or more teams, counts toward each of them: its committed CC by the split its proposal states (evenly where the proposal gives none), and each payment toward the team it went to. Open a joint grant in the ledger to see its split.</dd>
         <dt>Where the committed money is</dt>
         <dd>For each grant, its paid CC, then milestones approved by vote but not yet paid, then milestones in a vote, then milestones whose vote failed, each capped at what is left of the grant. Whatever remains is not yet delivered.</dd>
         <dt>Milestones waiting</dt>

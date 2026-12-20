@@ -109,6 +109,11 @@ def build(d, v):
             "milestones_waiting": sum(1 for m in ms if m["status"] in ("accepted", "voting")),
             "recurring": bool(g["recurring"]), "url": g["url"],
             "term": (g.get("duration") or "") if len(g.get("duration") or "") <= MAX_TERM_CHARS else "",
+            # Each team the grant pays, with its share; two or more make a joint grant. split says where a
+            # joint grant's split comes from: "proposal", "even" (it states none) or "even_unchecked".
+            "shares": [{"team": x["org"], "committed": exact(x["committed"]), "paid": exact(x["paid"])}
+                       for x in g["shares"]],
+            "split": g.get("split") or "",
         })
         for i, m in enumerate(ms):
             ms_rows.append({
@@ -139,6 +144,8 @@ def build(d, v):
             "date": p["date"], "at": p.get("event_time") or p["date"], "month": p["date"][:7],
             "grant_pr": p["grant"],
             "grant": g.get("name", ""), "team": g.get("org", ""), "issue": p["issue"],
+            # The team of a joint grant this payment went to; "" for any other payment.
+            "to": p.get("to") or "",
             "milestone": p["ms"] if p["ms"] is not None else tx_ms.get(k), "amount": exact(p["amt"]),
             "label": tx_label.get(k, ""), "test": bool(p.get("test")),
             "issue_url": f'{d["source"]}/issues/{p["issue"]}' if p["issue"] else "",
@@ -221,7 +228,8 @@ def check(d, v, out):
     `out` is build()'s rows. Checks grant, payment and vote counts, committed
     and paid totals (within differs()'s rounding allowance), unique row ids,
     votes by status, voter names against vote counts, rounds, and each RFP's
-    lists against its counts and the grant rows. On any
+    lists against its counts and the grant rows, and each grant's shares
+    against its committed and paid. On any
     problem it exits with status 1 and lists them all, so the hourly build
     keeps the last good files.
     """
@@ -247,6 +255,19 @@ def check(d, v, out):
         problems.append(f"payment rows tied to a grant add up to {paid_tied:,.2f}, grants paid {paid_grants:,.2f}")
     if len(p) != s["payments"]:
         problems.append(f"{len(p)} payment rows, data.json counts {s['payments']}")
+    # A grant's shares add up to its own committed and paid, so the team figures add up to the fund's.
+    for r in g:
+        teams = [x["team"] for x in r["shares"]]
+        if not teams or len(set(teams)) != len(teams):
+            problems.append(f"grant #{r['pr']} has shares for {teams}")
+        for f in ("committed", "paid"):
+            parts = [x[f] for x in r["shares"]]
+            if differs(sum(parts), r[f], parts + [r[f]]):
+                problems.append(f"grant #{r['pr']}'s shares add up to {sum(parts):,.2f} {f}, the grant {r[f]:,.2f}")
+    paid_to = {(r["pr"], x["team"]) for r in g for x in r["shares"]}
+    for r in p:
+        if r["to"] and (r["grant_pr"], r["to"]) not in paid_to:
+            problems.append(f"payment {r['id']} went to {r['to']!r}, not a team of grant #{r['grant_pr']}")
     for name, rows in out.items():
         ids = [r["id"] for r in rows if "id" in r]
         if len(set(ids)) != len(ids):

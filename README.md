@@ -11,7 +11,8 @@ GitHub data, GitVote's vote comments and the Lighthouse payment feed.
 - Where the committed money is, committed and paid over time, and paid by month.
 - Milestones by status, what happens to proposals (submitted, open, approved, closed) and how
   long approval takes.
-- Teams by committed CC and teams funded over time.
+- Teams by committed CC and teams funded over time. A joint grant, paid to two or more teams,
+  counts toward each by its share.
 - The milestones waiting on the fund, the latest payments and the coverage of the RFPs.
 - A per-grant ledger and every proposal and milestone vote, both searchable.
 - How the numbers are worked out, at the foot of the page.
@@ -156,6 +157,9 @@ python3 -m http.server 8000
   light-theme block; change them there, not in the rules below them. The print block repeats most
   of the light values, and the page's background is also in `site/index.css` and `site/theme.js` (the
   browser's bar colour); change those with them.
+- **A new joint grant needs its split in `JOINT_SPLITS`** (`scripts/build_data.py`): each team's
+  CC as the funding section of its proposal gives them, or `"even"` when it gives none. Until then
+  the grant is shown split evenly, and the hourly build's check warns about it.
 - **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
   `site/runtime.js`. A new dataset needs both.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the
