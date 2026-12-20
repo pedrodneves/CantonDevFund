@@ -1202,7 +1202,8 @@
   }
 
   // A joint grant's split: each team's committed CC and what it has been paid, then where the split comes from when
-  // the proposal gives no amount per team. Nothing for a grant that pays one team.
+  // the proposal gives no amount per team (split 'paid': what each team has been paid, evenly before the first
+  // payment). Nothing for a grant that pays one team.
   function splitPart(g) {
     const shares = sharesOf(g);
     if (shares.length < 2) return [];
@@ -1216,7 +1217,11 @@
       list.append(row);
     });
     const out = [el('div', 'cdf-dtitle', 'Split between ' + shares.length + ' teams'), list];
-    if (g.split === 'even') out.push(el('div', 'cdf-notx cdf-splitnote', 'The proposal gives no amount for each team, so the grant is shown split evenly.'));
+    if (g.split === 'paid') {
+      out.push(el('div', 'cdf-notx cdf-splitnote', Number(g.paid) > 0
+        ? 'The proposal gives no amount for each team, so the split follows what each team has been paid.'
+        : 'The proposal gives no amount for each team, so the grant is shown split evenly until its first payment.'));
+    }
     if (g.split === 'even_unchecked') out.push(el('div', 'cdf-notx cdf-splitnote', 'Each team’s amount isn’t recorded here yet, so the grant is shown split evenly.'));
     return out;
   }

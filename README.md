@@ -158,8 +158,11 @@ python3 -m http.server 8000
   of the light values, and the page's background is also in `site/index.css` and `site/theme.js` (the
   browser's bar colour); change those with them.
 - **A new joint grant needs its split in `JOINT_SPLITS`** (`scripts/build_data.py`): each team's
-  CC as the funding section of its proposal gives them, or `"even"` when it gives none. Until then
-  the grant is shown split evenly, and the hourly build's check warns about it.
+  CC as the funding section of its proposal gives them, or `None` for each when it gives none (the
+  split then follows the payments). Look for a second team in the funding section even when the
+  organization field names one. The hourly build's check warns about a grant whose organization
+  field names several teams but has no entry (shown split evenly), and about a payment whose
+  reason names a team its grant doesn't list.
 - **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
   `site/runtime.js`. A new dataset needs both.
 - **To stop the hourly builds, disable the workflow.** Cancelling a waiting run does not stop the

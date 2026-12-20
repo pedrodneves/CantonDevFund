@@ -110,7 +110,7 @@ def build(d, v):
             "recurring": bool(g["recurring"]), "url": g["url"],
             "term": (g.get("duration") or "") if len(g.get("duration") or "") <= MAX_TERM_CHARS else "",
             # Each team the grant pays, with its share; two or more make a joint grant. split says where a
-            # joint grant's split comes from: "proposal", "even" (it states none) or "even_unchecked".
+            # joint grant's split comes from: "proposal", "paid" (it states none) or "even_unchecked".
             "shares": [{"team": x["org"], "committed": exact(x["committed"]), "paid": exact(x["paid"])}
                        for x in g["shares"]],
             "split": g.get("split") or "",
