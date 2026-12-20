@@ -1,7 +1,7 @@
 {
- "data_generated_at": "2026-12-20T19:03:15Z",
- "payments_fetched_at": "2026-12-20T19:03:22Z",
- "votes_generated_at": "2026-12-20T19:04:46Z",
+ "data_generated_at": "2026-12-20T20:00:21Z",
+ "payments_fetched_at": "2026-12-20T20:00:34Z",
+ "votes_generated_at": "2026-12-20T20:02:22Z",
  "totals": {
   "grants": 75,
   "committed": 459782905,
@@ -38,7 +38,7 @@
    "file": "proposals.json",
    "rows": 7,
    "bytes": 881,
-   "sha256": "30c71ef06002fdb8de7146882653ffc32014826d99489acce0e5887d9198ba1b"
+   "sha256": "34c191fd00db8f91c78031a7daa0cc27370f4ad4fe2fadfeb389c26b8e3f9f64"
   },
   "approval_speed": {
    "file": "approval_speed.json",
@@ -68,7 +68,7 @@
    "file": "build.json",
    "rows": 1,
    "bytes": 313,
-   "sha256": "7abcbb557f997da986e08425afa03dabb2f64c4fa3f78705f02ebf930a937e63"
+   "sha256": "5014f1214f13f874470f2316d915de23fbddf294b05391e1e18665b260fd4c1f"
   }
  }
 }
