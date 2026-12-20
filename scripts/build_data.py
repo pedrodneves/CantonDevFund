@@ -44,8 +44,9 @@ Counting rules (shown on the dashboard too):
     are reported as unmatched.
   - Teams are the organizations grants pay. A joint grant, paid to two or
     more, counts toward each one: committed by the split its proposal states
-    (JOINT_SPLITS; evenly when it states none), paid by the organization
-    each payment's reason names.
+    (JOINT_SPLITS; where it states none, by what each has been paid, and
+    evenly before the first payment), paid by the organization each
+    payment's reason names.
 
 Run:
   GITHUB_TOKEN=... LIGHTHOUSE_API_KEY=... python3 scripts/build_data.py
@@ -71,7 +72,8 @@ Map of this file, top to bottom (numbers are the sources above):
   RFPs (5)               load_rfps, load_rfp_labels, board_url
   Assembly               one function per part of data.json: attribute_payments,
                          reconcile_github_payouts, pick_milestones,
-                         add_grant_figures (with grant_shares), proposal_funnel,
+                         add_grant_figures (with grant_shares),
+                         payments_to_other_teams, proposal_funnel,
                          rfp_coverage, team_figures, org_totals,
                          cumulative_timeline. build() reads the sources in
                          order and calls them; main() writes the file.
@@ -120,20 +122,29 @@ ORG_CANON = {
 # grant can be set here, e.g. {123: {"committed": 1_000_000, "org": "X"}}.
 PR_OVERRIDES = {}
 
-# Joint grants: grants paid to two or more organizations. PR -> {organization:
-# CC committed to it}, as the funding section of its proposal states them, or
-# "even" where the proposal gives no amount per organization. Each
-# organization counts its own share in the team figures (grant_shares).
-# Amounts are scaled to the grant's committed total if the two differ (an
-# amendment, say); the build log says so. A grant whose organization cell
-# names more than one ("A and B") and has no entry here is shared evenly,
-# and the build log and check_data.py name it so that its split can be added.
-# A single company with "and" in its name needs an entry naming it alone.
+# Joint grants: grants paid to two or more organizations, whether or not the
+# organization cell names them all. PR -> {organization: CC committed to it},
+# as the funding section of its proposal states them; None for every amount
+# where it gives none, and the split then follows what each organization has
+# been paid (evenly until the first payment). Each organization counts its
+# own share in the team figures (grant_shares). Amounts are scaled to the
+# grant's committed total if the two differ (an amendment, say); the build log
+# says so. A grant whose organization cell names more than one ("A and B")
+# and has no entry here is shared evenly, and a payment whose reason names a
+# team its grant doesn't pay is listed; the build log and check_data.py name
+# both so that the split can be added here. A single company with "and" in
+# its name needs an entry naming it alone.
 JOINT_SPLITS = {
+    32: {"Obsidian Systems": None, "Digital Asset": None},  # proposal names Obsidian only; DA was paid 10% of M2-M4
     107: {"Digital Asset": 4_325_000, "Obsidian Systems": 4_025_000},  # milestones 1-4 and the completion bonus
+    109: {"Digital Asset": 6_220_000, "Blockdaemon": 480_000},  # Blockdaemon: 60% of milestone 6
+    223: {"Avro Digital": 2_000_000, "Digital Asset": 500_000},  # DA: consulting, at milestones 1 and 4
+    269: {"Obsidian Systems": 1_000_000, "Digital Asset": 1_000_000},  # DA: Splice maintainer design review
     606: {"PixelPlex": 1_500_000, "Digital Asset": 1_000_000},
-    912: "even",  # Obsidian Systems and FTP: "the Foundation pays each team its agreed share"
+    777: {"IntellectEU": 2_400_000, "Digital Asset": 1_600_000},  # 60/40 on each milestone
+    912: {"Obsidian Systems": None, "FTP": None},  # "the Foundation pays each team its agreed share"
     926: {"Moonsong Labs": 9_250_000, "Digital Asset": 3_700_000},
+    937: {"LimeChain": 3_370_000, "Digital Asset": 630_000},
     964: {"Digital Asset": 2_350_000, "Obsidian Systems": 3_500_000},  # with Obsidian's maintenance tranche
     968: {"Digital Asset": 4_250_000, "Obsidian Systems": 5_250_000},  # with Obsidian's maintenance tranche
     1107: {"Outer Sunset": 7_500_000, "Digital Asset": 7_500_000},
@@ -1487,9 +1498,10 @@ def payment_org(reason, orgs):
     from the name its Lighthouse reason starts with: "DA -- PR107 ..." ->
     'Digital Asset', "Obsidian -- ..." -> 'Obsidian Systems'. That name is a
     short form in ORG_CANON or the start of one organization's name (case,
-    spaces and punctuation aside). None when it names none of them, or more
-    than one."""
-    m = re.match(r"\s*([A-Za-z][\w.&-]*)", reason or "")
+    spaces and punctuation aside), after a leading "Test" or "Test for". None
+    when it names none of them, or more than one."""
+    reason = re.sub(r"^\s*test\b(?:\s+for\b)?", "", reason or "", flags=re.I)
+    m = re.match(r"\s*([A-Za-z][\w.&-]*)", reason)
     if not m:
         return None
     key = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -1503,36 +1515,60 @@ def grant_shares(g, pays):
     """Each organization's share of grant `g` -> (shares, split). shares is
     [{org, committed, paid}], one per organization the grant pays, in the
     order its proposal names them. split says where a joint grant's split
-    comes from: "proposal" (amounts in JOINT_SPLITS), "even" (JOINT_SPLITS
-    says the proposal gives none), "even_unchecked" (no JOINT_SPLITS entry
-    yet), or None for a grant paid to one organization.
+    comes from: "proposal" (amounts in JOINT_SPLITS), "paid" (JOINT_SPLITS
+    says the proposal gives none: in proportion to what each organization
+    has been paid, evenly before the first payment), "even_unchecked" (no
+    JOINT_SPLITS entry yet), or None for a grant paid to one organization.
 
     `pays` are the grant's payments. Each payment of a joint grant counts for
     the organization its reason names (payment_org), which is kept on the
     payment as "to"; one that names none is shared like the committed CC."""
     stated = JOINT_SPLITS.get(g["pr"])
-    orgs = list(stated) if isinstance(stated, dict) else partner_orgs(g["org"])
-    paid_total = sum(p["amt"] for p in pays)
+    orgs = list(stated) if stated else partner_orgs(g["org"])
     if len(orgs) == 1:
-        return [{"org": orgs[0], "committed": g["committed"], "paid": paid_total}], None
-    if isinstance(stated, dict):
+        return [{"org": orgs[0], "committed": g["committed"], "paid": sum(p["amt"] for p in pays)}], None
+    paid, unnamed = dict.fromkeys(orgs, 0.0), []
+    for p in pays:
+        p["to"] = payment_org(p.get("reason"), orgs)
+        if p["to"]:
+            paid[p["to"]] += p["amt"]
+        else:
+            unnamed.append(p)
+    named = sum(paid.values())
+    if stated and None not in stated.values():
         total, split = sum(stated.values()), "proposal"
         weight = {o: v / total for o, v in stated.items()}
         if abs(total - g["committed"]) >= 1:
             log(f"  ! #{g['pr']}: JOINT_SPLITS adds up to {total:,.0f} CC but the grant commits "
                 f"{g['committed']:,.0f} CC; each share is scaled to it")
+    elif stated:
+        split = "paid"
+        weight = {o: (paid[o] / named if named else 1 / len(orgs)) for o in orgs}
     else:
-        split = "even" if stated == "even" else "even_unchecked"
+        split = "even_unchecked"
         weight = {o: 1 / len(orgs) for o in orgs}
-        if split == "even_unchecked":
-            log(f"  ! #{g['pr']} pays {' and '.join(orgs)} and has no JOINT_SPLITS entry: shared evenly")
-    paid = dict.fromkeys(orgs, 0.0)
-    for p in pays:
-        p["to"] = payment_org(p.get("reason"), orgs)
-        for o in ([p["to"]] if p["to"] else orgs):
-            paid[o] += p["amt"] * (1 if p["to"] else weight[o])
+        log(f"  ! #{g['pr']} pays {' and '.join(orgs)} and has no JOINT_SPLITS entry: shared evenly")
+    for p in unnamed:
+        for o in orgs:
+            paid[o] += p["amt"] * weight[o]
     return [{"org": o, "committed": round(g["committed"] * weight[o], 2), "paid": round(paid[o], 2)}
             for o in orgs], split
+
+
+def payments_to_other_teams(grants, payments):
+    """Payments whose reason names a team (payment_org) that their grant
+    doesn't pay, such as "DA portion of ..." on a grant to one organization:
+    a sign of a partner missing from JOINT_SPLITS -> [{grant, date, amt, to}]."""
+    teams = sorted({s["org"] for g in grants.values() for s in g["shares"]})
+    out = []
+    for p in payments:
+        g = grants.get(p["grant"])
+        to = payment_org(p.get("reason"), teams) if g else None
+        if to and to not in {s["org"] for s in g["shares"]}:
+            out.append({"grant": p["grant"], "date": p["date"], "amt": p["amt"], "to": to})
+            log(f"  ! #{p['grant']}: a payment of {p['amt']:,.0f} CC on {p['date']} names {to}, "
+                f"which the grant doesn't pay (JOINT_SPLITS)")
+    return out
 
 
 def grant_budget(committed, disbursed, ms):
@@ -1806,6 +1842,7 @@ def build(payments_cache=None):
             pay_by_pr[p["grant"]].append(p)
     for pr, g in grants.items():
         add_grant_figures(g, ms_by_pr.get(pr, []), pay_by_pr.get(pr, []), pr_by_num.get(pr, {}))
+    other_teams = payments_to_other_teams(grants, payments)
 
     # -- Totals
     glist = sorted(grants.values(), key=lambda g: -g["committed"])
@@ -1882,6 +1919,8 @@ def build(payments_cache=None):
             "missing_from_feed": missing,
             "missing_amount_scheduled": sum(m["amount_scheduled"] or 0 for m in missing),
         },
+        # Payments whose reason names a team their grant doesn't pay (payments_to_other_teams).
+        "payments_to_other_teams": other_teams,
         "unmatched_payments": [coupon_out(p, ("pr_ref", "issue", "ms", "amt", "date", "reason", "contract_id",
                                               "lighthouse_url")) for p in unmatched],
         # Older names for figures in summary, then paid by month and totals by team. The
