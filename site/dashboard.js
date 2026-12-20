@@ -114,17 +114,27 @@
     },
   });
 
-  // Committed and paid by team: grants summed by the team that leads them, largest committed first.
+  // The teams a grant pays, each with its share of the grant's committed and paid CC: two or more make a joint grant.
+  // A grant row built before rows carried their shares counts in full for the team its proposal names first.
+  const sharesOf = (g) => (Array.isArray(g.shares) && g.shares.length ? g.shares
+    : [{ team: g.lead_team || g.team, committed: g.committed, paid: g.paid }]);
+
+  // Committed and paid by team, largest committed first. A joint grant counts toward each of its teams by that team's
+  // share, and adds to each one's grants and joint (its grants shared with other teams).
   dash.calc('teams', {
     inputs: ['grants'],
     fn: (grants) => {
       const by = {};
       grants.forEach((g) => {
-        const t = g.lead_team;
-        by[t] = by[t] || { team: t, committed: 0, paid: 0, grants: 0 };
-        by[t].committed += Number(g.committed) || 0;
-        by[t].paid += Number(g.paid) || 0;
-        by[t].grants += 1;
+        const shares = sharesOf(g);
+        shares.forEach((s) => {
+          const t = s.team;
+          by[t] = by[t] || { team: t, committed: 0, paid: 0, grants: 0, joint: 0 };
+          by[t].committed += Number(s.committed) || 0;
+          by[t].paid += Number(s.paid) || 0;
+          by[t].grants += 1;
+          if (shares.length > 1) by[t].joint += 1;
+        });
       });
       return Object.values(by).sort((a, b) => b.committed - a.committed);
     },
@@ -816,14 +826,15 @@
         team: r.team, label: r.team, value: c, inner: p, valueLabel: FMT.cc(c) + ' · ' + paidPct + ' paid',
         color: 'var(--c-committed)', innerColor: 'var(--c-paid)',
         tipTitle: r.team,
-        tipRows: ['Committed ' + FMT.full(c) + ' CC', 'Paid ' + FMT.full(p) + ' CC (' + paidPct + ')', plural(r.grants, 'grant')],
+        tipRows: ['Committed ' + FMT.full(c) + ' CC', 'Paid ' + FMT.full(p) + ' CC (' + paidPct + ')',
+          plural(r.grants, 'grant') + (r.joint ? ', ' + r.joint + ' shared with another team' : '')],
       };
     });
     hbars(box, rows, {
       aria: 'Committed and paid CC for the ' + TOP_TEAMS + ' teams with the most committed',
       clickHint: 'Shows its grants in the ledger',
       onClick: (r) => {
-        // The ledger lists the grants this team leads: the same grants the bar adds up.
+        // The ledger lists the grants that pay this team, joint ones included: the same grants the bar adds up.
         state.q = r.team;
         state.team = r.team;
         if (ledgerSearch) ledgerSearch.value = r.team;
@@ -866,8 +877,9 @@
     return tr;
   }
 
-  // A grant's name over its team, as the waiting and payments tables show them.
-  const grantNames = (r) => [el('div', 'cdf-org', String(r.grant || '')), el('div', 'cdf-nm', String(r.team || ''))];
+  // A grant's name over its team, as the waiting and payments tables show them. A payment of a joint grant names the
+  // team it went to.
+  const grantNames = (r) => [el('div', 'cdf-org', String(r.grant || '')), el('div', 'cdf-nm', String(r.to || r.team || ''))];
 
   // A thin bar filled `width` percent (0 to 100) from the left.
   function miniBar(width) {
@@ -1169,9 +1181,10 @@
   // by any other field, the largest first.
   function filteredGrants(rows) {
     const q = (state.q || '').trim().toLowerCase();
-    // After a team bar click: exactly the grants that team leads. Otherwise a text search over organization and proposal.
+    // After a team bar click: exactly the grants that pay that team, joint ones included. Otherwise a text search over
+    // organization and proposal.
     const byTeam = state.team && q === String(state.team).toLowerCase();
-    const out = byTeam ? rows.filter((g) => g.lead_team === state.team)
+    const out = byTeam ? rows.filter((g) => sharesOf(g).some((s) => s.team === state.team))
       : q ? rows.filter((g) => (String(g.team) + ' ' + String(g.name)).toLowerCase().includes(q)) : rows.slice();
     const key = state.sort;
     out.sort((a, b) => {
@@ -1188,9 +1201,29 @@
     dash.draw('grants-count');
   }
 
-  // The row under an expanded grant: its approval date, term, team and proposal link, its milestone issues with their
-  // statuses, and its payment history. msStatus and payStatus are the status of the milestones and payments data, so
-  // that data that didn't load says so rather than looking like none.
+  // A joint grant's split: each team's committed CC and what it has been paid, then where the split comes from when
+  // the proposal gives no amount per team. Nothing for a grant that pays one team.
+  function splitPart(g) {
+    const shares = sharesOf(g);
+    if (shares.length < 2) return [];
+    const list = el('div', 'cdf-split');
+    shares.forEach((s) => {
+      const paid = Number(s.paid) || 0;
+      const row = el('div', 'cdf-splitrow');
+      const amt = el('span', paid ? 'cdf-amt' : 'cdf-nm');
+      amt.append(el('span', null, FMT.full(paid)), document.createTextNode(' CC paid'));
+      row.append(el('span', 'cdf-org', String(s.team)), el('span', 'cdf-nm', FMT.full(Number(s.committed) || 0) + ' CC committed'), amt);
+      list.append(row);
+    });
+    const out = [el('div', 'cdf-dtitle', 'Split between ' + shares.length + ' teams'), list];
+    if (g.split === 'even') out.push(el('div', 'cdf-notx cdf-splitnote', 'The proposal gives no amount for each team, so the grant is shown split evenly.'));
+    if (g.split === 'even_unchecked') out.push(el('div', 'cdf-notx cdf-splitnote', 'Each team’s amount isn’t recorded here yet, so the grant is shown split evenly.'));
+    return out;
+  }
+
+  // The row under an expanded grant: its approval date, term, team and proposal link, a joint grant's split, its
+  // milestone issues with their statuses, and its payment history. msStatus and payStatus are the status of the
+  // milestones and payments data, so that data that didn't load says so rather than looking like none.
   function detailRow(g, milestones, payments, msStatus, payStatus) {
     const tr = el('tr', 'cdf-detailrow');
     const td = el('td');
@@ -1205,7 +1238,7 @@
     if (g.recurring) meta.append(item('Funding', 'monthly'));
     const links = el('div', 'cdf-links');
     links.append(link('Proposal PR #' + g.pr + ' ↗', g.url, 'cdf-linkbtn cdf-primary'));
-    wrap.append(meta, links);
+    wrap.append(meta, links, ...splitPart(g));
 
     if (msStatus === 'error') wrap.append(el('div', 'cdf-notx', 'Milestones didn’t load.'));
     else if (milestones.length) {
@@ -1236,8 +1269,10 @@
         const right = el('span');
         if (ref) right.append(link(ref, p.issue_url, 'cdf-txsrc'));
         addProof(right, p);
-        const lab = el('span', 'cdf-txlabel', String(p.label || ''));
-        if (p.label) lab.title = String(p.label);
+        // A joint grant's payment names the team it went to first.
+        const text = [p.to, p.label].filter(Boolean).map(String).join(' · ');
+        const lab = el('span', 'cdf-txlabel', text);
+        if (text) lab.title = text;
         row.append(el('span', 'cdf-date', isoDay(p.date)), lab, amt, right);
         wrap.append(row);
       });

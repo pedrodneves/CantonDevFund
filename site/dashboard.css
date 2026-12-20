@@ -263,6 +263,12 @@
 .cdf a.cdf-txsrc { color: var(--accent); }
 .cdf-lh { color: var(--green); font-weight: 700; text-transform: none; letter-spacing: 0; }
 .cdf-notx { color: var(--slate); font-size: 12.5px; }
+/* A joint grant's split: one line per team, its name, committed and paid. */
+.cdf-split { margin-bottom: 14px; }
+.cdf-splitrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
+.cdf-splitrow:last-child { border-bottom: none; }
+.cdf-splitrow .cdf-nm, .cdf-splitrow .cdf-amt { font-variant-numeric: tabular-nums; text-align: right; }
+.cdf-split + .cdf-splitnote { margin: -8px 0 14px; }
 /* An expanded RFP's lines: the PR link, a title over its details, and a status or amount at the right. */
 .cdf-rprow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); font-size: 12.5px; }
 .cdf-rprow:last-child, .cdf-rprow:has(+ .cdf-dtitle) { border-bottom: none; }
@@ -410,6 +416,9 @@
   .cdf-panel { padding: 18px; }
   .cdf-txrow { grid-template-columns: 1fr auto; }
   .cdf-txrow .cdf-txlabel { grid-column: 1 / -1; }
+  .cdf-splitrow { grid-template-columns: 1fr auto; }
+  .cdf-splitrow > .cdf-org { grid-column: 1 / -1; }
+  .cdf-splitrow > .cdf-nm { text-align: left; }
   .cdf-rprow { grid-template-columns: 1fr auto; }
   .cdf-rprow > div:first-of-type { grid-column: 1 / -1; grid-row: 2; }
   /* On a phone a vote card puts its four counts on a row of their own. */
