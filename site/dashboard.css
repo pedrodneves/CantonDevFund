@@ -70,8 +70,8 @@
 .cdf-nav-brand { flex: none; display: inline-flex; align-items: center; gap: 12px; min-height: 38px; text-decoration: none; }
 .cdf a.cdf-nav-brand { color: var(--text); }
 .cdf-logo { display: block; height: 26px; width: auto; flex-shrink: 0; }
-/* Two copies of the logo, each with lines in its background's colour: Canton Black lines for the dark theme, white
-   lines for the light theme and for print. */
+/* Two copies of the logo: with white lines for the dark theme; with Canton Black lines for the light theme and for
+   print. */
 .cdf-logo.cdf-logo-onlight { display: none; }
 .cdf-nav-divider { flex: none; width: 1px; height: 22px; background: var(--border); }
 .cdf-nav-title { font-size: 14.5px; font-weight: 500; white-space: nowrap; }
@@ -453,7 +453,7 @@
    data-cdf-theme="light" (site/theme.js sets it). The Canton Foundation
    light palette: the same brand colours on #F5F4EF and Canton White cards with a soft shadow, a deeper purple (#6A3FE0)
    for links and labels since lilac is too pale on white, purple diamonds since yellow vanishes on white, black primary
-   buttons, the chart fills darkened until they read on white, and the logo with white lines. Text passes 4.5:1.
+   buttons, the chart fills darkened until they read on white, and the logo with dark lines. Text passes 4.5:1.
    Screen only: printing keeps its own palette, below, which shares most of these values; change both together. */
 @media screen {
   [data-cdf-theme="light"] .dash-skeleton:empty { background: rgba(106, 63, 224, 0.08); }
