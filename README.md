@@ -12,7 +12,8 @@ GitHub data, GitVote's vote comments and the Lighthouse payment feed.
 - Milestones by status, what happens to proposals (submitted, open, approved, closed) and how
   long approval takes.
 - Teams by committed CC and teams funded over time. A joint grant, paid to two or more teams,
-  counts toward each by its share.
+  counts toward each by its share; money it sets aside for recipients its proposal doesn't name
+  (third-party auditors, say) shows in its split but counts toward no team.
 - The milestones waiting on the fund, the latest payments and the coverage of the RFPs.
 - A per-grant ledger and every proposal and milestone vote, both searchable.
 - How the numbers are worked out, at the foot of the page.
@@ -160,7 +161,9 @@ python3 -m http.server 8000
 - **A new joint grant needs its split in `JOINT_SPLITS`** (`scripts/build_data.py`): each team's
   CC as the funding section of its proposal gives them, or `None` for each when it gives none (the
   split then follows the payments). Look for a second team in the funding section even when the
-  organization field names one. The hourly build's check warns about a grant whose organization
+  organization field names one. Money set aside for recipients the proposal doesn't name (auditors
+  still to be chosen, say) goes in the split under a name listed in `UNNAMED_RECIPIENTS`: the grant's
+  split shows it, but it is not counted as a team. The hourly build's check warns about a grant whose organization
   field names several teams but has no entry (shown split evenly), and about a payment whose
   reason names a team its grant doesn't list.
 - **The dataset ids are listed twice:** `DATASETS` in `scripts/make_dash_data.py` and `IDS` in
