@@ -46,7 +46,9 @@ Counting rules (shown on the dashboard too):
     more, counts toward each one: committed by the split its proposal states
     (JOINT_SPLITS; where it states none, by what each has been paid, and
     evenly before the first payment), paid by the organization each
-    payment's reason names.
+    payment's reason names. A share for recipients the proposal doesn't
+    name (UNNAMED_RECIPIENTS) is shown in the grant's split but counts
+    toward no team.
 
 Run:
   GITHUB_TOKEN=... LIGHTHOUSE_API_KEY=... python3 scripts/build_data.py
@@ -140,6 +142,8 @@ JOINT_SPLITS = {
     109: {"Digital Asset": 6_220_000, "Blockdaemon": 480_000},  # Blockdaemon: 60% of milestone 6
     223: {"Avro Digital": 2_000_000, "Digital Asset": 500_000},  # DA: consulting, at milestones 1 and 4
     269: {"Obsidian Systems": 1_000_000, "Digital Asset": 1_000_000},  # DA: Splice maintainer design review
+    410: {"Digital Asset": 6_420_000, "Third-party auditors": 3_850_000},  # up to 350,000 CC for each of 11 audits
+    517: {"Ligero": 9_799_960, "Partner organizations": 200_040},  # the validation partners' costs, as estimated
     606: {"PixelPlex": 1_500_000, "Digital Asset": 1_000_000},
     777: {"IntellectEU": 2_400_000, "Digital Asset": 1_600_000},  # 60/40 on each milestone
     912: {"Obsidian Systems": None, "FTP": None},  # "the Foundation pays each team its agreed share"
@@ -149,6 +153,12 @@ JOINT_SPLITS = {
     968: {"Digital Asset": 4_250_000, "Obsidian Systems": 5_250_000},  # with Obsidian's maintenance tranche
     1107: {"Outer Sunset": 7_500_000, "Digital Asset": 7_500_000},
 }
+
+# Recipients a proposal budgets for without naming them: auditors still to be
+# chosen, or partners it doesn't name. Each takes its share of a grant in
+# JOINT_SPLITS, so the grant's split shows it, but none is a team: the team
+# figures (team_figures, org_totals) leave them out.
+UNNAMED_RECIPIENTS = {"Third-party auditors", "Partner organizations"}
 
 MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july",
                "august", "september", "october", "november", "december"]
@@ -1513,8 +1523,9 @@ def payment_org(reason, orgs):
 
 def grant_shares(g, pays):
     """Each organization's share of grant `g` -> (shares, split). shares is
-    [{org, committed, paid}], one per organization the grant pays, in the
-    order its proposal names them. split says where a joint grant's split
+    [{org, committed, paid, unnamed}], one per organization the grant pays,
+    in the order its proposal names them; unnamed marks recipients the
+    proposal doesn't name (UNNAMED_RECIPIENTS), which are no team. split says where a joint grant's split
     comes from: "proposal" (amounts in JOINT_SPLITS), "paid" (JOINT_SPLITS
     says the proposal gives none: in proportion to what each organization
     has been paid, evenly before the first payment), "even_unchecked" (no
@@ -1526,7 +1537,8 @@ def grant_shares(g, pays):
     stated = JOINT_SPLITS.get(g["pr"])
     orgs = list(stated) if stated else partner_orgs(g["org"])
     if len(orgs) == 1:
-        return [{"org": orgs[0], "committed": g["committed"], "paid": sum(p["amt"] for p in pays)}], None
+        return [{"org": orgs[0], "committed": g["committed"], "paid": sum(p["amt"] for p in pays),
+                 "unnamed": orgs[0] in UNNAMED_RECIPIENTS}], None
     paid, unnamed = dict.fromkeys(orgs, 0.0), []
     for p in pays:
         p["to"] = payment_org(p.get("reason"), orgs)
@@ -1551,15 +1563,15 @@ def grant_shares(g, pays):
     for p in unnamed:
         for o in orgs:
             paid[o] += p["amt"] * weight[o]
-    return [{"org": o, "committed": round(g["committed"] * weight[o], 2), "paid": round(paid[o], 2)}
-            for o in orgs], split
+    return [{"org": o, "committed": round(g["committed"] * weight[o], 2), "paid": round(paid[o], 2),
+             "unnamed": o in UNNAMED_RECIPIENTS} for o in orgs], split
 
 
 def payments_to_other_teams(grants, payments):
     """Payments whose reason names a team (payment_org) that their grant
     doesn't pay, such as "DA portion of ..." on a grant to one organization:
     a sign of a partner missing from JOINT_SPLITS -> [{grant, date, amt, to}]."""
-    teams = sorted({s["org"] for g in grants.values() for s in g["shares"]})
+    teams = sorted({s["org"] for g in grants.values() for s in g["shares"] if not s["unnamed"]})
     out = []
     for p in payments:
         g = grants.get(p["grant"])
@@ -1696,14 +1708,15 @@ def rfp_coverage(rfp_list, rfp_labels, open_prs, glist, grants):
 
 def team_figures(glist, today):
     """Teams are the organizations grants pay; a joint grant counts for each
-    of its organizations -> ({team: date of its first approved grant},
+    of its organizations, not for recipients its proposal doesn't name -> ({team: date of its first approved grant},
     [[month end, teams with a grant by then]], [[month end, teams with two or
     more grants by then]]), both series with every month from TEAMS_SINCE
     through today, the current month ending today."""
     approved = defaultdict(list)  # team -> the approval dates of its grants, earliest first
     for g in sorted(glist, key=lambda g: g["approved"] or "9999"):  # undated grants last
         for s in g["shares"]:
-            approved[s["org"]].append(g["approved"])
+            if not s["unnamed"]:
+                approved[s["org"]].append(g["approved"])
     first_grant = {team: dates[0] for team, dates in approved.items()}
     over_time, repeat_over_time, d = [], [], TEAMS_SINCE
     while d <= today:
@@ -1720,15 +1733,17 @@ def org_totals(glist):
     """[{org, committed, disbursed, grants, joint}], one row per organization
     grants pay, the largest committed first. A joint grant counts its share
     for each of its organizations (grant_shares) and adds to each one's
-    grants and joint, the number of its grants shared with others."""
+    grants and joint, the number of its grants shared with other teams.
+    Recipients a proposal doesn't name are no team and are left out."""
     by_org = defaultdict(lambda: {"committed": 0.0, "disbursed": 0.0, "grants": 0, "joint": 0})
     for g in glist:
-        for s in g["shares"]:
+        teams = [s for s in g["shares"] if not s["unnamed"]]
+        for s in teams:
             o = by_org[s["org"]]
             o["committed"] += s["committed"]
             o["disbursed"] += s["paid"]
             o["grants"] += 1
-            o["joint"] += len(g["shares"]) > 1
+            o["joint"] += len(teams) > 1
     return sorted(({"org": k, **v} for k, v in by_org.items()), key=lambda x: -x["committed"])
 
 

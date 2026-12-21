@@ -115,18 +115,21 @@
   });
 
   // The teams a grant pays, each with its share of the grant's committed and paid CC: two or more make a joint grant.
-  // A grant row built before rows carried their shares counts in full for the team its proposal names first.
+  // A share marked unnamed is for recipients the proposal doesn't name (third-party auditors, say): it shows in the
+  // grant's split but is no team. A grant row built before rows carried their shares counts in full for the team its
+  // proposal names first.
   const sharesOf = (g) => (Array.isArray(g.shares) && g.shares.length ? g.shares
     : [{ team: g.lead_team || g.team, committed: g.committed, paid: g.paid }]);
 
   // Committed and paid by team, largest committed first. A joint grant counts toward each of its teams by that team's
-  // share, and adds to each one's grants and joint (its grants shared with other teams).
+  // share, and adds to each one's grants and joint (its grants shared with other teams). Shares for recipients a
+  // proposal doesn't name are left out, so the teams add up to less than the fund when a grant has one.
   dash.calc('teams', {
     inputs: ['grants'],
     fn: (grants) => {
       const by = {};
       grants.forEach((g) => {
-        const shares = sharesOf(g);
+        const shares = sharesOf(g).filter((s) => !s.unnamed);
         shares.forEach((s) => {
           const t = s.team;
           by[t] = by[t] || { team: t, committed: 0, paid: 0, grants: 0, joint: 0 };
@@ -140,11 +143,12 @@
     },
   });
 
-  // The share held by the top 3 teams: the committed CC of the three teams with the most, over all committed CC.
+  // The share held by the top 3 teams: the committed CC of the three teams with the most, over all committed CC
+  // (recipients a proposal doesn't name included, though they are no team).
   dash.calc('top3_share', {
-    inputs: ['teams'],
-    fn: (teams) => {
-      const total = sumOf(teams, 'committed');
+    inputs: ['grants', 'teams'],
+    fn: (grants, teams) => {
+      const total = sumOf(grants, 'committed');
       return total ? sumOf(teams.slice(0, 3), 'committed') / total : 0;
     },
   });
@@ -1203,10 +1207,12 @@
 
   // A joint grant's split: each team's committed CC and what it has been paid, then where the split comes from when
   // the proposal gives no amount per team (split 'paid': what each team has been paid, evenly before the first
-  // payment). Nothing for a grant that pays one team.
+  // payment), and why recipients the proposal doesn't name aren't counted as teams. Nothing for a grant that pays one
+  // team.
   function splitPart(g) {
     const shares = sharesOf(g);
     if (shares.length < 2) return [];
+    const unnamed = shares.filter((s) => s.unnamed).map((s) => String(s.team));
     const list = el('div', 'cdf-split');
     shares.forEach((s) => {
       const paid = Number(s.paid) || 0;
@@ -1216,7 +1222,12 @@
       row.append(el('span', 'cdf-org', String(s.team)), el('span', 'cdf-nm', FMT.full(Number(s.committed) || 0) + ' CC committed'), amt);
       list.append(row);
     });
-    const out = [el('div', 'cdf-dtitle', 'Split between ' + shares.length + ' teams'), list];
+    const out = [el('div', 'cdf-dtitle', 'Split between ' + shares.length + (unnamed.length ? ' recipients' : ' teams')), list];
+    // The names are plural ("Third-party auditors"), so one wording fits all of them.
+    if (unnamed.length) {
+      out.push(el('div', 'cdf-notx cdf-splitnote',
+        unnamed.join(' and ') + ' aren’t named in the proposal, so they aren’t counted as a team.'));
+    }
     if (g.split === 'paid') {
       out.push(el('div', 'cdf-notx cdf-splitnote', Number(g.paid) > 0
         ? 'The proposal gives no amount for each team, so the split follows what each team has been paid.'

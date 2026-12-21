@@ -109,10 +109,12 @@ def build(d, v):
             "milestones_waiting": sum(1 for m in ms if m["status"] in ("accepted", "voting")),
             "recurring": bool(g["recurring"]), "url": g["url"],
             "term": (g.get("duration") or "") if len(g.get("duration") or "") <= MAX_TERM_CHARS else "",
-            # Each team the grant pays, with its share; two or more make a joint grant. split says where a
-            # joint grant's split comes from: "proposal", "paid" (it states none) or "even_unchecked".
-            "shares": [{"team": x["org"], "committed": exact(x["committed"]), "paid": exact(x["paid"])}
-                       for x in g["shares"]],
+            # Each team the grant pays, with its share; two or more make a joint grant. unnamed marks a share for
+            # recipients the proposal doesn't name (third-party auditors, say): shown in the split, but no team.
+            # split says where a joint grant's split comes from: "proposal", "paid" (it states none) or
+            # "even_unchecked".
+            "shares": [{"team": x["org"], "committed": exact(x["committed"]), "paid": exact(x["paid"]),
+                        "unnamed": bool(x.get("unnamed"))} for x in g["shares"]],
             "split": g.get("split") or "",
         })
         for i, m in enumerate(ms):
@@ -229,7 +231,7 @@ def check(d, v, out):
     and paid totals (within differs()'s rounding allowance), unique row ids,
     votes by status, voter names against vote counts, rounds, and each RFP's
     lists against its counts and the grant rows, and each grant's shares
-    against its committed and paid. On any
+    against its committed and paid (and that one of them is a team). On any
     problem it exits with status 1 and lists them all, so the hourly build
     keeps the last good files.
     """
@@ -255,11 +257,14 @@ def check(d, v, out):
         problems.append(f"payment rows tied to a grant add up to {paid_tied:,.2f}, grants paid {paid_grants:,.2f}")
     if len(p) != s["payments"]:
         problems.append(f"{len(p)} payment rows, data.json counts {s['payments']}")
-    # A grant's shares add up to its own committed and paid, so the team figures add up to the fund's.
+    # A grant's shares add up to its own committed and paid, and at least one of them is a team, not
+    # recipients its proposal doesn't name.
     for r in g:
         teams = [x["team"] for x in r["shares"]]
         if not teams or len(set(teams)) != len(teams):
             problems.append(f"grant #{r['pr']} has shares for {teams}")
+        elif all(x["unnamed"] for x in r["shares"]):
+            problems.append(f"grant #{r['pr']} pays no team, only {teams}")
         for f in ("committed", "paid"):
             parts = [x[f] for x in r["shares"]]
             if differs(sum(parts), r[f], parts + [r[f]]):
