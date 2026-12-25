@@ -1,7 +1,7 @@
 {
- "data_generated_at": "2026-12-25T05:47:36Z",
- "payments_fetched_at": "2026-12-25T05:47:50Z",
- "votes_generated_at": "2026-12-25T05:49:31Z",
+ "data_generated_at": "2026-12-25T06:23:21Z",
+ "payments_fetched_at": "2026-12-25T06:23:34Z",
+ "votes_generated_at": "2026-12-25T06:25:40Z",
  "totals": {
   "grants": 75,
   "committed": 459782905,
@@ -68,7 +68,7 @@
    "file": "build.json",
    "rows": 1,
    "bytes": 313,
-   "sha256": "fcc930dc9b052965101319602e792230300e1de33c1b353a58151c0af16bc899"
+   "sha256": "f41454fa290db1423c75d687a7510c097f5be994b37260909aa0a94ae524d5df"
   }
  }
 }
