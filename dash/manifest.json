@@ -1,7 +1,7 @@
 {
- "data_generated_at": "2026-12-25T23:27:42Z",
- "payments_fetched_at": "2026-12-25T23:27:49Z",
- "votes_generated_at": "2026-12-25T23:29:14Z",
+ "data_generated_at": "2026-12-26T00:24:46Z",
+ "payments_fetched_at": "2026-12-26T00:24:53Z",
+ "votes_generated_at": "2026-12-26T00:26:26Z",
  "totals": {
   "grants": 75,
   "committed": 459782905,
@@ -32,13 +32,13 @@
    "file": "weekly.json",
    "rows": 41,
    "bytes": 2802,
-   "sha256": "bc549ecd873023fbe2af388a34ebeede0c0b746047f05d9515c90e7ff0ca1a22"
+   "sha256": "1edf6522ade482a8981204b6af3a8183f2a4aeae3e983a78561d2715a0d99ecd"
   },
   "proposals": {
    "file": "proposals.json",
    "rows": 7,
    "bytes": 881,
-   "sha256": "98c1044a9beac1309ccd9a7709d4dd2e4aa6ddfe6850d1e9041c5332ec5e3f0f"
+   "sha256": "ae91b5a8b7e8ebf92568f84aa3482740de2ce3397d3c2aa4827449db45a3b891"
   },
   "approval_speed": {
    "file": "approval_speed.json",
@@ -56,7 +56,7 @@
    "file": "teams_over_time.json",
    "rows": 11,
    "bytes": 982,
-   "sha256": "335707aa9a112dd4300c290d4efcc358a6eae0357de5bf5660b05c4b640aa9fc"
+   "sha256": "1f8db8fa90829b85ffc33dc0eb80424b933490d3de89f952bcce16070ac6c202"
   },
   "votes": {
    "file": "votes.json",
@@ -68,7 +68,7 @@
    "file": "build.json",
    "rows": 1,
    "bytes": 313,
-   "sha256": "dcf0670f72996344964bf10681055554fdbe844fd3c529ee14e7f8bba18ea411"
+   "sha256": "0873acb545e065af0735b1f8303575bdb3d09877ca90deef4c75ce3ac4937b0d"
   }
  }
 }
