@@ -1,10 +1,10 @@
 {
- "data_generated_at": "2026-12-31T23:28:31Z",
- "payments_fetched_at": "2026-12-31T23:28:44Z",
- "votes_generated_at": "2026-12-31T23:30:26Z",
+ "data_generated_at": "2027-01-01T00:25:49Z",
+ "payments_fetched_at": "2027-01-01T00:26:09Z",
+ "votes_generated_at": "2027-01-01T00:28:16Z",
  "totals": {
   "grants": 75,
-  "committed": 459782905,
+  "committed": 464182905,
   "paid": 145606925.0,
   "payments": 183,
   "votes": 207
@@ -13,14 +13,14 @@
   "grants": {
    "file": "grants.json",
    "rows": 75,
-   "bytes": 42758,
-   "sha256": "585635148453e1417ac28edc96e671e8238080a0657d5575927636037ee64a2a"
+   "bytes": 42818,
+   "sha256": "e16bb7ffb99acd0f431a3116865bcf487c18362aa95698ac98311e70138293ca"
   },
   "milestones": {
    "file": "milestones.json",
    "rows": 332,
    "bytes": 107845,
-   "sha256": "457112d9151f181a50253facb0c7b9ed0c649186d752f9773fe9b2271b490c60"
+   "sha256": "df279bda709b31a8da263b80a9e6c811a9810f19465b52b6eaeba9af2ed7bd4b"
   },
   "payments": {
    "file": "payments.json",
@@ -32,13 +32,13 @@
    "file": "weekly.json",
    "rows": 42,
    "bytes": 2863,
-   "sha256": "eae5de498fc637a01e1273672a02fb7e8c15e26df5d071d05aff78349cc1e9e5"
+   "sha256": "b6229e83a456f38d2d0fb2536e679938b21d2e444319aa8fece954fdf0fea071"
   },
   "proposals": {
    "file": "proposals.json",
    "rows": 7,
    "bytes": 881,
-   "sha256": "5696b78bf658e1f9b922ce75a92d81f48676c4427fa4f0d5edc034d060ef6459"
+   "sha256": "82d7bb7f1a75a10aa1a4bde59da9af6cd0f0428159125f4de4eb4dd73bfd4d64"
   },
   "approval_speed": {
    "file": "approval_speed.json",
@@ -54,9 +54,9 @@
   },
   "teams_over_time": {
    "file": "teams_over_time.json",
-   "rows": 11,
-   "bytes": 982,
-   "sha256": "f9a19b0c0fb6c09b740a5a0b5105b74fe412e3a2d517cf4e2e1149c5b0005f1a"
+   "rows": 12,
+   "bytes": 1037,
+   "sha256": "4aebaaba58e386811d615ad3aae2d1d4d080cd714de7d4d7666a06c017bb632c"
   },
   "votes": {
    "file": "votes.json",
@@ -68,7 +68,7 @@
    "file": "build.json",
    "rows": 1,
    "bytes": 313,
-   "sha256": "2047b1e01fa6d243a9a24a845cdaf9879ef6f144330a8e19bc9d0e0b2c52a7ef"
+   "sha256": "95290529c5bbfb9609cd8e4404ab897b369dda728bd20a2dc10be5100b17cf39"
   }
  }
 }
